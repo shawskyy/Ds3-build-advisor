@@ -45,20 +45,20 @@ def _string_end(text: str, start: int) -> int:
     raise ValueError(f"unterminated string starting at {start}")
 
 
-def extract_array_literal(source: str, name: str) -> str:
-    """Return the source text of the array assigned to ``name``.
+def extract_literal(source: str, name: str) -> str:
+    """Return the source text of the array or object literal assigned to ``name``.
 
-    Example: ``extract_array_literal(js, "DarkSouls3.Equipment.Ds3Ring")``.
-    The end of the array is found by counting brackets, ignoring brackets
-    that appear inside strings.
+    Example: ``extract_literal(js, "DarkSouls3.Equipment.Ds3Ring")``.
+    The end of the literal is found by counting brackets and braces, ignoring
+    those that appear inside strings.
     """
     marker = f"{name}="
     position = source.find(marker)
     if position == -1:
         raise KeyError(f"{name!r} not found")
     start = position + len(marker)
-    if source[start] != "[":
-        raise ValueError(f"{name!r} is not assigned an array literal")
+    if source[start] not in "[{":
+        raise ValueError(f"{name!r} is not assigned an array or object literal")
 
     depth = 0
     i = start
@@ -67,9 +67,9 @@ def extract_array_literal(source: str, name: str) -> str:
         if char == '"':
             i = _string_end(source, i)
             continue
-        if char == "[":
+        if char in "[{":
             depth += 1
-        elif char == "]":
+        elif char in "]}":
             depth -= 1
             if depth == 0:
                 return source[start : i + 1]
@@ -121,9 +121,9 @@ def js_literal_to_json(text: str) -> str:
     return "".join(out)
 
 
-def parse_array(source: str, name: str) -> Any:
-    """Extract the array assigned to ``name`` and return it as Python objects."""
-    return json.loads(js_literal_to_json(extract_array_literal(source, name)))
+def parse_literal(source: str, name: str) -> Any:
+    """Extract the literal assigned to ``name`` and return it as Python objects."""
+    return json.loads(js_literal_to_json(extract_literal(source, name)))
 
 
 def parse_table(
@@ -138,7 +138,7 @@ def parse_table(
     Any other missing or extra value raises an error.
     """
     optional_trailing = optional_trailing or {}
-    header, *rows = parse_array(source, name)
+    header, *rows = parse_literal(source, name)
     records = []
     for row in rows:
         missing = header[len(row) :]

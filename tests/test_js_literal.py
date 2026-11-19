@@ -3,9 +3,9 @@ import json
 import pytest
 
 from ds3_build_advisor.data.js_literal import (
-    extract_array_literal,
+    extract_literal,
     js_literal_to_json,
-    parse_array,
+    parse_literal,
     parse_table,
 )
 
@@ -40,13 +40,18 @@ def test_unknown_identifier_fails_loudly():
 
 def test_extract_array_stops_at_matching_bracket():
     source = 'var a=1;X.T=[[1,"a]"],[2,[3]]],X.U=[9];'
-    assert extract_array_literal(source, "X.T") == '[[1,"a]"],[2,[3]]]'
-    assert parse_array(source, "X.U") == [9]
+    assert extract_literal(source, "X.T") == '[[1,"a]"],[2,[3]]]'
+    assert parse_literal(source, "X.U") == [9]
 
 
-def test_extract_array_missing_name():
+def test_extract_object_literal():
+    source = 'w.C={schema:["level","vigor"],Knight:[9,12]},w.D=1;'
+    assert parse_literal(source, "w.C") == {"schema": ["level", "vigor"], "Knight": [9, 12]}
+
+
+def test_extract_missing_name():
     with pytest.raises(KeyError):
-        extract_array_literal("X.T=[1]", "X.Nope")
+        extract_literal("X.T=[1]", "X.Nope")
 
 
 def test_parse_table_zips_header():

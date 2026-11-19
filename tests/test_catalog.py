@@ -69,6 +69,8 @@ def _bundle(weapon_rows, ring_rows):
         'DarkSouls3.Equipment.Ds3Armor=[["id","name","armor_type","effects"],[2,"Hood","Head"]],'
         f"DarkSouls3.Equipment.Ds3Ring={json.dumps([['id', 'name', 'rank', 'weight', 'effects'], *ring_rows])},"  # noqa: E501
         'DarkSouls3.Equipment.Ds3Spell=[["id","name"],[1,"Soul Arrow"]];'
+        'window.ds3StartingClasses={schema:["level","strength","vigor","dexterity","attunement",'
+        '"intelligence","endurance","faith","vitality","luck"],Knight:[9,13,12,12,10,9,11,9,15,7]};'
     )
 
 
@@ -77,7 +79,12 @@ def test_build_catalog_tables():
     rings = [[13, "Havel's Ring", 0, 1.5, []], [14, "Havel's Ring", 1, 1.5, []]]
     tables = build_catalog(_bundle([weapon], rings))
 
-    assert set(tables) == {"weapons", "weapon_infusions", "armor", "rings", "spells"}
+    assert set(tables) == {
+        "weapons", "weapon_infusions", "armor", "rings", "spells", "starting_classes"
+    }  # fmt: skip
+    knight = tables["starting_classes"].iloc[0]
+    assert knight["starting_class"] == "Knight"
+    assert (knight["level"], knight["vitality"], knight["luck"]) == (9, 15, 7)
     weapons = tables["weapons"]
     assert weapons.loc[0, "name"] == "Claymore"
     assert weapons.loc[0, "req_strength"] == 16

@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Lint and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      # Installs runtime + dev + train groups (PyTorch CPU build on Linux, see pyproject).
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run pytest
+
+  docker:
+    name: Docker image
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t ds3-build-advisor .
+      - name: Smoke test the API inside the container
+        run: |
+          docker run -d -p 8000:8000 --name api ds3-build-advisor
+          for i in $(seq 1 30); do curl -sf http://localhost:8000/health && break; sleep 1; done
+          curl -sf http://localhost:8000/health
+          curl -sf -X POST http://localhost:8000/recommend \
+            -H 'Content-Type: application/json' \
+            -d '{"build": {"starting_class": "Knight", "two_hand": true, "stats": {"vigor": 27, "attunement": 10, "endurance": 20, "vitality": 15, "strength": 40, "dexterity": 12, "intelligence": 9, "faith": 9, "luck": 7}}, "k": 3}' \
+            | python3 -c "import json, sys; r = json.load(sys.stdin); assert len(r) == 3; print([w['name'] for w in r])"
+      - if: failure()
+        run: docker logs api

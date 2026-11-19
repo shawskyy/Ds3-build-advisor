@@ -1,0 +1,9 @@
+# Dependencies of the Streamlit demo only (Streamlit Community Cloud reads this file
+# because it sits next to the app). Versions match uv.lock. The app imports the
+# project code from ../src directly, so the package itself is not installed here.
+numpy==2.5.5
+pandas==3.1.1
+pyarrow==26.0.1
+pydantic==2.14.4
+scipy==1.18.1
+streamlit==1.67.0

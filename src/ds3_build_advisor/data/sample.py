@@ -12,14 +12,13 @@ With the default 3 s pause, 10 pages take about 30 seconds.
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import math
-from datetime import UTC, datetime
 from pathlib import Path
 
 from ds3_build_advisor.config import RAW_DATA_DIR
-from ds3_build_advisor.data.api import BuildsPage, MugenMonkeyClient
+from ds3_build_advisor.data.api import MugenMonkeyClient
+from ds3_build_advisor.data.storage import load_pages, save_page
 
 logger = logging.getLogger(__name__)
 
@@ -35,27 +34,9 @@ def spread_pages(last_page: int, n_pages: int) -> list[int]:
     return sorted({1 + round(i * step) for i in range(n_pages)})
 
 
-def save_page(page: BuildsPage, out_dir: Path) -> Path:
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"page_{page.page:05d}.json"
-    record = {
-        "page": page.page,
-        "per_page": page.per_page,
-        "total_count": page.total_count,
-        "fetched_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "builds": page.builds,  # personal fields already removed by the client
-    }
-    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
-    return path
-
-
 def load_sample(sample_dir: Path = SAMPLE_DIR) -> list[dict]:
     """Return all builds of the saved sample, each tagged with its page number."""
-    builds = []
-    for path in sorted(sample_dir.glob("page_*.json")):
-        record = json.loads(path.read_text(encoding="utf-8"))
-        builds.extend({**build, "page": record["page"]} for build in record["builds"])
-    return builds
+    return load_pages(sample_dir)
 
 
 def main() -> None:

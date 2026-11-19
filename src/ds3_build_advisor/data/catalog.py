@@ -1,8 +1,8 @@
-"""Item catalog: weapons, armor, rings and spells from the MugenMonkey planner.
+"""Item catalog: weapons, armor, rings, spells and starting classes from the planner.
 
 Builds returned by the API only contain item ids (``rh1_id: 75``). The names and
 stats of those items live in the planner's JavaScript bundle. This module turns
-the four tables of that bundle into pandas DataFrames.
+the tables of that bundle into pandas DataFrames.
 
 Run as a script to download the bundle (once, cached) and write the tables:
 
@@ -20,7 +20,7 @@ from typing import Any
 import pandas as pd
 
 from ds3_build_advisor.config import INTERIM_DATA_DIR, RAW_DATA_DIR
-from ds3_build_advisor.data.js_literal import parse_table
+from ds3_build_advisor.data.js_literal import parse_literal, parse_table
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,12 @@ BUNDLE_PATH = RAW_DATA_DIR / "planner" / "ds3application.js"
 CATALOG_DIR = INTERIM_DATA_DIR / "catalog"
 
 _TABLE_PREFIX = "DarkSouls3.Equipment."
+_STARTING_CLASSES = "window.ds3StartingClasses"
+
+STATS = (
+    "vigor", "attunement", "endurance", "vitality", "strength",
+    "dexterity", "intelligence", "faith", "luck",
+)  # fmt: skip
 
 # Order of the 16 infusions inside the packed weapon arrays. Taken from the
 # `DarkSouls3.weaponBasePositions` map in the bundle (normalPhys:0, heavyPhys:5, ...).
@@ -123,7 +129,24 @@ def build_catalog(bundle_js: str) -> dict[str, pd.DataFrame]:
         "armor": armor,
         "rings": rings,
         "spells": spells,
+        "starting_classes": parse_starting_classes(bundle_js),
     }
+
+
+def parse_starting_classes(bundle_js: str) -> pd.DataFrame:
+    """Base level and base stats of the 10 starting classes.
+
+    Stored in the bundle as ``{schema: ["level", "strength", ...], Knight: [9, 13, ...]}``.
+    """
+    raw = parse_literal(bundle_js, _STARTING_CLASSES)
+    schema = raw.pop("schema")
+    if set(schema) != {"level", *STATS}:
+        raise ValueError(f"unexpected starting class schema: {schema}")
+    rows = [
+        {"starting_class": name, **dict(zip(schema, values, strict=True))}
+        for name, values in raw.items()
+    ]
+    return pd.DataFrame(rows)[["starting_class", "level", *STATS]]
 
 
 # ------------------------------------------------------------------ script ---

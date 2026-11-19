@@ -6,21 +6,55 @@ readme = "README.md"
 license = "MIT"
 authors = [{ name = "Mohamed Yazi" }]
 requires-python = ">=3.12,<3.13"
-# Runtime dependencies are added step by step, only when the code needs them.
+# Runtime: what the API and the demo need to serve recommendations.
 dependencies = [
+    "fastapi>=0.115",
     "httpx>=0.28.1",
+    "numpy>=2.0",
     "pandas>=3.1.1",
     "pyarrow>=26.0.1",
+    "pydantic>=2.9",
+    "scipy>=1.14",
+    "streamlit>=1.40",
+    "uvicorn>=0.32",
 ]
 
 [dependency-groups]
-# Tools needed to develop the project, not to run it.
+# Tools to develop the project (tests, lint).
 dev = [
-    "jupyterlab>=4.6.6",
-    "matplotlib>=3.11.2",
     "pytest>=8",
     "ruff>=0.8",
 ]
+# Everything needed to train models and run the notebooks; not installed in Docker.
+train = [
+    "implicit>=0.7.2",
+    "jupyterlab>=4.6.6",
+    "lightgbm>=4.5",
+    "matplotlib>=3.11.2",
+    "scikit-learn>=1.5",
+    "torch>=2.7",
+]
+
+[tool.uv]
+default-groups = ["dev", "train"]
+
+# PyTorch: CUDA 12.8 build on Windows (RTX 50xx GPUs need CUDA >= 12.8),
+# small CPU-only build on Linux (CI machines have no GPU).
+[tool.uv.sources]
+torch = [
+    { index = "pytorch-cu128", marker = "sys_platform == 'win32'" },
+    { index = "pytorch-cpu", marker = "sys_platform == 'linux'" },
+]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [build-system]
 requires = ["uv_build>=0.11.18,<0.12.0"]
