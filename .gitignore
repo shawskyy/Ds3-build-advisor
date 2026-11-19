@@ -1,0 +1,34 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# --- Virtual environment (recreated with `uv sync`) ---
+.venv/
+
+# --- Tool caches ---
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# --- Data: never committed (third-party data, large files) ---
+data/*
+!data/README.md
+
+# --- Trained models (large binaries) ---
+models/*
+!models/.gitkeep
+
+# --- Secrets and local settings ---
+.env
+.env.*
+
+# --- OS / editors ---
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

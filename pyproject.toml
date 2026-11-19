@@ -1,0 +1,41 @@
+[project]
+name = "ds3-build-advisor"
+version = "0.1.0"
+description = "Weapon recommender for Dark Souls III, trained on real player builds."
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Mohamed Yazi" }]
+requires-python = ">=3.12,<3.13"
+# Runtime dependencies are added step by step, only when the code needs them.
+dependencies = []
+
+[dependency-groups]
+# Tools needed to develop the project, not to run it.
+dev = [
+    "pytest>=8",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.18,<0.12.0"]
+build-backend = "uv_build"
+
+# ---------------------------------------------------------------- tooling ---
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes: unused imports, undefined names...
+    "I",   # import sorting
+    "B",   # bugbear: common bug patterns
+    "UP",  # pyupgrade: modern Python syntax
+    "SIM", # simplifications
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
