@@ -22,7 +22,7 @@ Metrics: Recall@10 and NDCG@10.
 ## Roadmap
 
 - [x] Project setup
-- [ ] API exploration
+- [x] API exploration ([notebook](notebooks/01_api_exploration.ipynb))
 - [ ] Data collection
 - [ ] Cleaning and exploratory analysis
 - [ ] Evaluation protocol

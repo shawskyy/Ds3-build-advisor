@@ -7,11 +7,17 @@ license = "MIT"
 authors = [{ name = "Mohamed Yazi" }]
 requires-python = ">=3.12,<3.13"
 # Runtime dependencies are added step by step, only when the code needs them.
-dependencies = []
+dependencies = [
+    "httpx>=0.28.1",
+    "pandas>=3.1.1",
+    "pyarrow>=26.0.1",
+]
 
 [dependency-groups]
 # Tools needed to develop the project, not to run it.
 dev = [
+    "jupyterlab>=4.6.6",
+    "matplotlib>=3.11.2",
     "pytest>=8",
     "ruff>=0.8",
 ]
