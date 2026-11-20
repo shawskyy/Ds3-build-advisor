@@ -1,6 +1,9 @@
 """Streamlit demo of the DS3 Build Advisor.
 
 uv run streamlit run app/streamlit_app.py
+
+The look (palette, fonts, components) lives in `components.py` and
+`.streamlit/config.toml`.
 """
 
 from __future__ import annotations
@@ -8,7 +11,6 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 try:
@@ -33,34 +35,30 @@ except ModuleNotFoundError:  # running from a plain checkout without installing 
         ValidationError,
     )  # fmt: skip
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import components as ui  # noqa: E402  (next to this file)
+
 STAT_LABELS = {
     "vigor": "Vigor", "attunement": "Attunement", "endurance": "Endurance",
     "vitality": "Vitality", "strength": "Strength", "dexterity": "Dexterity",
     "intelligence": "Intelligence", "faith": "Faith", "luck": "Luck",
 }  # fmt: skip
 REPO_URL = "https://github.com/shawskyy/Ds3-build-advisor"
-SLOT_LABELS = {  # in reading order
-    "right1": "Right hand (main)", "left1": "Left hand", "right2": "Right hand 2",
+SLOT_LABELS = {
+    "right1": "Right hand 1 · main", "left1": "Left hand 1", "right2": "Right hand 2",
     "left2": "Left hand 2", "head": "Head", "body": "Chest", "arms": "Hands", "legs": "Legs",
     "ring": "Ring", "spell": "Spell",
 }  # fmt: skip
-BUILD_GROUPS = {
+EQUIPMENT = {
     "Weapons": ("right1", "left1", "right2", "left2"),
     "Armor": ("head", "body", "arms", "legs"),
     "Rings": ("ring",),
-    "Spells": ("spell",),
 }
-EMPTY_GROUPS = {
-    "Weapons": "No weapons.",
-    "Armor": "No armor: the model leaves it out, or nothing fits under the weight limit.",
-    "Rings": "No rings.",
-    "Spells": "No spells: this build does not cast (or has no attunement slot).",
-}
-TABLE_ROW_PX = 35  # height of a Streamlit table row, to size tables without a scroll bar
 LET_MODEL_CHOOSE = "Let the model choose"
 NO_BOSS = "No particular boss"
 
-st.set_page_config(page_title="DS3 Build Advisor", page_icon="⚔️", layout="wide")
+st.set_page_config(page_title="DS3 Build Advisor", page_icon=":material/swords:", layout="wide")
+st.html(ui.CSS)
 
 
 @st.cache_resource
@@ -72,228 +70,206 @@ advisor = load_advisor()
 options = advisor.options()
 classes = {c["starting_class"]: c for c in options["classes"]}
 
-# ------------------------------------------------------------------ sidebar ---
+# ------------------------------------------------------------------ character ---
 with st.sidebar:
-    st.header("Your character")
+    st.html('<div class="dsa-overline" style="margin-top:6px">Your character</div>')
     starting_class = st.selectbox("Starting class", list(classes), index=0)
     base = classes[starting_class]
     stats = {}
-    for stat, label in STAT_LABELS.items():
-        # Keys include the class, so changing class resets sliders to its base values.
-        stats[stat] = st.slider(label, min_value=int(base[stat]), max_value=99,
-                                value=int(base[stat]), key=f"{starting_class}-{stat}")  # fmt: skip
+    cells = st.columns(2) * 5  # two columns, in the game's order
+    for cell, (stat, label) in zip(cells, STAT_LABELS.items(), strict=False):
+        # Keys include the class: changing class resets the stats to its base values.
+        stats[stat] = cell.number_input(label, min_value=int(base[stat]), max_value=99,
+                                        value=int(base[stat]), step=1,
+                                        key=f"{starting_class}-{stat}")  # fmt: skip
     level = sum(stats.values()) - 89
-    st.metric("Soul level", level)
-    two_hand = st.checkbox("I two-hand my weapon (strength x1.5 for requirements)")
-    style = st.multiselect("Play style (optional)", options["style_tags"])
-
-    with st.expander("Items you already use (optional)"):
+    cells[9].html(
+        '<div data-testid="stWidgetLabel"><p>Level</p></div>'
+        '<div class="dsa-num" style="font-size:30px;line-height:1.3;color:var(--gold)">'
+        f"{level}</div>"
+    )  # fmt: skip
+    two_hand = st.toggle("Two-handing", help="Strength counts 1.5 times for weapon requirements.")
+    style = st.multiselect("Play style", options["style_tags"], placeholder="Any")
+    with st.expander("Items you already use"):
         st.caption(
-            "Leave these empty and the model picks everything from your class, stats and "
-            "style. Anything you add is kept in the full build (🔒) and refines the "
+            "Optional. Leave these empty and the model picks everything from your class, "
+            "stats and style. Anything added here is kept in the full build and refines the "
             "main-weapon ranking."
         )
         armor = st.multiselect("Armor", options["armor"], max_selections=4)
         rings = st.multiselect("Rings", options["rings"], max_selections=4)
         spells = st.multiselect("Spells", options["spells"], max_selections=10)
-        other = st.multiselect("Other weapons / shields", options["weapons"], max_selections=5)
-
-    st.header("Results")
-    k = st.slider("Number of recommendations", 5, 20, 10)
-    only_wieldable = st.checkbox("Only weapons I can wield", value=False)
-
-# ------------------------------------------------------------------ main ---
-st.title("⚔️ DS3 Build Advisor")
-st.caption(
-    "Weapon and full-build recommendations for Dark Souls III, learned from about 250,000 "
-    f"real player builds. [Source code and evaluation]({REPO_URL})"
-)
-weapon_tab, build_tab, explorer_tab = st.tabs(["Main weapon", "Full build", "Weapon explorer"])
+        other = st.multiselect("Other weapons and shields", options["weapons"], max_selections=5)
 
 profile = BuildProfile(
     starting_class=starting_class, stats=Stats(**stats), two_hand=two_hand, style=style,
     armor=armor, rings=rings, spells=spells, other_weapons=other,
 )  # fmt: skip
-try:
-    recommendations = advisor.recommend(
-        RecommendRequest(build=profile, k=k, only_wieldable=only_wieldable)
-    )
-except ValidationError as error:
-    st.error(str(error))
-    st.stop()
 
-rows = []
-for rank, r in enumerate(recommendations, start=1):
-    if r.meets_requirements:
-        requirement = "✅"
-    else:
-        requirement = "❌ needs " + ", ".join(f"+{v} {s[:3].upper()}" for s, v in r.missing.items())
-    infusion = ", ".join(f"{i.infusion} ({i.probability:.0%})" for i in r.infusions) or "—"
-    rows.append({"#": rank, "Weapon": r.name, "Type": r.weapon_type, "Match": 100 * r.score,
-                 "Requirements": requirement, "Suggested infusions": infusion})  # fmt: skip
+# ------------------------------------------------------------------ header ---
+st.html(ui.header(
+    "Build Advisor",
+    "Weapons and complete builds for your character, learned from 213,456 real player "
+    f'builds. <a href="{REPO_URL}" target="_blank">Source and evaluation</a>',
+))  # fmt: skip
+weapon_tab, build_tab, explorer_tab, about_tab = st.tabs(
+    ["Main weapon", "Full build", "Weapon explorer", "About"]
+)
 
+# ------------------------------------------------------------------ main weapon ---
 with weapon_tab:
-    st.subheader("Recommended main weapons")
-    st.dataframe(
-        pd.DataFrame(rows),
-        hide_index=True,
-        width="stretch",
-        column_config={
-            "Match": st.column_config.ProgressColumn(
-                "Match",
-                help="Model probability among all weapons",
-                format="%.1f%%",
-                min_value=0,
-                max_value=max(r["Match"] for r in rows) if rows else 1,
-            ),
-        },  # fmt: skip
-    )
-    st.caption("Match = the model's probability that a player with this build uses the weapon.")
+    st.html(ui.note(
+        "The weapons that players with this character use most, with the stat points still "
+        "missing and the infusions they choose."
+    ))  # fmt: skip
+    left, right, _ = st.columns([1, 2, 2], vertical_alignment="bottom")
+    k = left.selectbox("Show", [5, 10, 15, 20], index=1, format_func=lambda n: f"Top {n}")
+    only_wieldable = right.toggle("Only wieldable")
+    try:
+        recommendations = advisor.recommend(
+            RecommendRequest(build=profile, k=k, only_wieldable=only_wieldable)
+        )
+    except ValidationError as error:
+        st.error(str(error))
+        st.stop()
+    rows = [
+        {"name": r.name, "type": r.weapon_type, "score": r.score,
+         "top": recommendations[0].score, "missing": r.missing,
+         "infusions": [(i.infusion, i.probability) for i in r.infusions]}
+        for r in recommendations
+    ]  # fmt: skip
+    st.html(ui.weapon_table(rows))
+    st.html(ui.note(
+        "Match: the model's probability that a player with this build uses the weapon; the "
+        "bars compare each weapon with the first."
+    ))  # fmt: skip
 
 # ------------------------------------------------------------------ full build ---
 with build_tab:
     if advisor.generator is None:
         st.info("The full-build model is not available in these artifacts.")
     else:
-        st.subheader("A complete build for this character")
-        st.caption(
-            "The model picks every item from your class, stats and style: weapons first, then "
-            "rings and spells, then the armor that fits the weight left. Each choice is made "
-            "by a second network that sees everything chosen so far, and respects the game's "
-            "rules: stat requirements, equip load, attunement slots, one copy of each ring. "
-            "Items added in the sidebar are kept (🔒)."
-        )
-        left, right = st.columns(2)
-        main_choice = left.selectbox(
+        st.html(ui.note(
+            "Every slot filled by the model from your character: weapons, then rings and "
+            "spells, then the armor that fits the weight left, within the game's rules (stat "
+            "requirements, equip load, attunement slots, one copy of each ring)."
+        ))  # fmt: skip
+        c1, c2 = st.columns(2, gap="medium")
+        c3, c4 = st.columns(2, gap="medium")
+        main_choice = c1.selectbox(
             "Main weapon", [LET_MODEL_CHOOSE] + [r.name for r in recommendations]
         )
-        limit = right.slider("Max equip burden (%)", 30, 100, 70,
-                             help="70% keeps a medium roll; the planner's armor optimizer "
-                             "uses 70% by default.")  # fmt: skip
-        weapons = {} if main_choice == LET_MODEL_CHOOSE else {"right1": main_choice}
-        left, right = st.columns(2)
-        boss_choice = left.selectbox(
-            "Prepare for a boss (optional)", [NO_BOSS] + options["bosses"],
+        limit = c2.slider("Max equip load", 30, 100, 70, format="%d%%",
+                          help="Below 70% you keep a medium roll. The planner's armor "
+                          "optimizer uses 70% by default.")  # fmt: skip
+        boss_choice = c3.selectbox(
+            "Prepare for a boss", [NO_BOSS] + options["bosses"],
             help="Armor and rings lean toward protection against the boss's damage, and the "
             "main weapon's infusion toward what it is weak to.",
         )  # fmt: skip
         boss = None if boss_choice == NO_BOSS else boss_choice
-        focus = right.slider(
+        focus = c4.slider(
             "Boss focus", 0.0, 5.0, BOSS_FOCUS, 0.5, disabled=boss is None,
-            help="How much the boss matters. An item one standard deviation better against "
-            "the boss gets its odds multiplied by e^focus (0: ignore the boss).",
+            help="How much the boss matters: an item one standard deviation better against "
+            "the boss has its odds multiplied by e^focus. 0 ignores the boss.",
         )  # fmt: skip
+        weapons = {} if main_choice == LET_MODEL_CHOOSE else {"right1": main_choice}
         try:
-            build = advisor.complete_build(
-                FullBuildRequest(
-                    build=profile,
-                    weapons=weapons,
-                    burden_limit=limit / 100,
-                    boss=boss,
-                    boss_focus=focus,
-                )  # fmt: skip
-            )
+            build = advisor.complete_build(FullBuildRequest(
+                build=profile, weapons=weapons, burden_limit=limit / 100, boss=boss,
+                boss_focus=focus,
+            ))  # fmt: skip
         except ValidationError as error:
             st.error(str(error))
         else:
-            a, b, c = st.columns(3)
-            a.metric("Equip burden", f"{build.burden:.0%}")
-            b.metric("Weight / equip load", f"{build.weight:.1f} / {build.equip_load:.1f}")
-            c.metric("Attunement slots used", f"{build.attunement_used} / {build.attunement_slots}")
+            gauges = ui.burden_stat(build.burden, build.weight, build.equip_load)
+            gauges += ui.attunement_stat(build.attunement_used, build.attunement_slots)
+            st.html(f'<div class="dsa-stats">{gauges}</div>')
             if build.boss is not None:
-                b = build.boss
-                facts = [f"**Deals:** {', '.join(b.deals)}"] + [
-                    f"**{label}:** {', '.join(kinds)}"
-                    for label, kinds in (("Weak to", b.weak_to), ("Resists", b.resistant_to),
-                                         ("Immune to", b.immune_to)) if kinds
-                ]  # fmt: skip
-                st.info(f"{b.name} · " + " · ".join(facts))
-                st.caption(f"Boss data: [Dark Souls Wiki]({b.page}) (CC BY-SA 3.0).")
-            # Shown in reading order (the items come in the order they were chosen), one
-            # table per group, each tall enough that no row hides behind a scroll bar.
-            position = {slot: i for i, slot in enumerate(SLOT_LABELS)}
-            items = sorted(build.items, key=lambda item: position[item.slot])
-            for title, slots in BUILD_GROUPS.items():
-                group = [item for item in items if item.slot in slots]
-                st.markdown(f"**{title}**")
-                if not any(item.name for item in group):
-                    st.caption(EMPTY_GROUPS[title])
-                    continue
-                build_rows = []
-                for item in group:
-                    detail = item.item_type or ""
-                    if item.infusions:
-                        detail += f" · {item.infusions[0].infusion}"
-                    build_rows.append({
-                        "Slot": SLOT_LABELS[item.slot],
-                        "Item": ("🔒 " if item.locked else "") + (item.name or "— (empty)"),
-                        "Type": detail,
-                        "Confidence": 100 * item.probability,
-                        "Alternatives": ", ".join(item.alternatives) or "—",
-                    })  # fmt: skip
-                st.dataframe(
-                    pd.DataFrame(build_rows),
-                    hide_index=True,
-                    width="stretch",
-                    height=TABLE_ROW_PX * (len(build_rows) + 1) + 3,
-                    column_config={
-                        "Confidence": st.column_config.ProgressColumn(
-                            "Confidence",
-                            help="The model's probability for this choice",
-                            format="%.0f%%",
-                            min_value=0,
-                            max_value=100,
-                        ),
-                    },  # fmt: skip
-                )
+                st.html(ui.boss_panel(build.boss))
+
+            def tile(item) -> str:
+                detail = item.item_type or ""
+                if item.slot in EQUIPMENT["Armor"] or item.slot == "ring":
+                    detail = ""  # the slot already says it
+                if item.infusions:
+                    best = item.infusions[0]
+                    detail += f" · infuse {best.infusion} ({best.probability:.0%})"
+                return ui.slot_tile(
+                    item.slot, SLOT_LABELS[item.slot], item.name, detail, item.probability,
+                    item.locked, item.alternatives[:2],
+                )  # fmt: skip
+
+            columns = []
+            for title, slots in EQUIPMENT.items():
+                tiles = "".join(tile(i) for s in slots for i in build.items if i.slot == s)
+                columns.append(f'<div class="dsa-column"><div class="dsa-label">{title}</div>'
+                               f"{tiles}</div>")  # fmt: skip
+            st.html(
+                ui.section("Equipment") + f'<div class="dsa-equipment">{"".join(columns)}</div>'
+            )
+            spells = [i for i in build.items if i.slot == "spell"]
+            st.html(ui.section("Spells") + (
+                f'<div class="dsa-spells">{"".join(tile(i) for i in spells)}</div>' if spells
+                else ui.note("No spells: this character does not cast, or has no attunement slot.")
+            ))  # fmt: skip
+            st.html(ui.note(
+                "The bar under each item is the model's probability for that choice; "
+                "“or” lists the next best items the rules allow."
+            ))  # fmt: skip
 
 # ------------------------------------------------------------------ explorer ---
 with explorer_tab:
-    st.subheader("Weapon explorer: similar by stats vs similar by usage")
+    st.html(ui.note(
+        "Two ways to call weapons similar: by their numbers in the game (weight, "
+        "requirements, damage, scaling), or by who uses them (weapons that players with "
+        "similar builds pick). They agree only partly."
+    ))  # fmt: skip
     names = {r.name: r.weapon_id for r in recommendations}
     choices = list(names) + [n for n in options["weapons"] if n not in names]
     picked = st.selectbox("Weapon", choices, index=0)
     weapon_id = names.get(picked) or advisor.item_ids["weapons"][picked]
-    left, right = st.columns(2)
-    for column, space, title, help_text in (
-        (left, "stats", "By in-game stats", "Closest weight, requirements, damage and scaling."),
-        (right, "usage", "By player usage", "Weapons that players with similar builds pick."),
-    ):
+    left, right = st.columns(2, gap="large")
+    for column, space, title in ((left, "stats", "Closest in-game stats"),
+                                 (right, "usage", "Closest player usage")):  # fmt: skip
         with column:
-            st.markdown(f"**{title}**")
-            st.caption(help_text)
             try:
                 similar = advisor.similar_weapons(weapon_id, space, k=8)
             except ValidationError:
                 similar = []
-            if similar:
-                st.dataframe(pd.DataFrame(similar)[["name", "weapon_type", "similarity"]],
-                             hide_index=True, width="stretch")  # fmt: skip
-            else:
-                st.info("Not enough builds use this weapon to learn its usage profile.")
+            body = (ui.neighbour_list(similar) if similar else
+                    ui.note("Not enough builds use this weapon to learn its usage."))  # fmt: skip
+            st.html(f'<div class="dsa-panel"><div class="dsa-label">{title}</div>{body}</div>')
 
-meta = advisor.metadata
-with st.expander("About the models"):
+# ------------------------------------------------------------------ about ---
+with about_tab:
+    meta = advisor.metadata
     full, prof = meta["test_metrics"]["full"], meta["test_metrics"]["profile"]
-    text = (
-        f"**Main weapon: {meta['model']}**, trained on "
-        f"{meta['data']['n_train'] + meta['data']['n_val']:,} builds and tested on the "
-        f"{meta['data']['n_test']:,} most recent ones.\n\n"
-        f"- Full build known: the real main weapon is in the top 10 for "
-        f"**{full['recall@10']:.0%}** of test builds.\n"
-        f"- Only class, stats and style known (like here without equipment): "
-        f"**{prof['recall@10']:.0%}**.\n\n"
-    )
     build_metrics = getattr(advisor, "build_metadata", {}).get("test_metrics", {})
+    facts = [
+        ("Main weapon", f"{meta['model']}, trained on "
+         f"{meta['data']['n_train'] + meta['data']['n_val']:,} builds and tested on the "
+         f"{meta['data']['n_test']:,} newest. The real weapon is in its top 10 for "
+         f"{full['recall@10']:.0%} of test builds, {prof['recall@10']:.0%} from class, "
+         "stats and style alone."),
+    ]  # fmt: skip
     if "full" in build_metrics:
-        text += (
-            "**Full build: a second network**, tested on the same builds by hiding one item "
-            "of a slot and checking whether it comes back in the top 10 for that slot: "
-            f"**{build_metrics['full']['mean']['recall@10']:.0%}** on average over the "
-            "slots with the rest of the build known, "
-            f"**{build_metrics['profile']['mean']['recall@10']:.0%}** from the profile only."
-            "\n\n"
-        )
-    st.markdown(
-        text + "Data: public builds from the MugenMonkey planner; author names are never stored."
-    )
+        with_rest = build_metrics["full"]["mean"]["recall@10"]
+        alone = build_metrics["profile"]["mean"]["recall@10"]
+        facts.append((
+            "Full build",
+            "A second network, tested by hiding one item of a slot: it comes back in the "
+            f"slot's top 10 {with_rest:.0%} of the time with the rest of the build known, "
+            f"{alone:.0%} from the profile only.",
+        ))  # fmt: skip
+    facts += [
+        ("Bosses", "Game knowledge, not learned: what each boss deals and what hurts it, "
+         "from the Dark Souls Wiki on Fandom (CC BY-SA 3.0)."),
+        ("Data", "Public builds from the MugenMonkey planner. Author names and user ids "
+         "are deleted before anything is stored."),
+    ]  # fmt: skip
+    rows = "".join(f"<span>{label}</span><p class='dsa-note' style='margin:0'>{text}</p>"
+                   for label, text in facts)  # fmt: skip
+    st.html(f'<div class="dsa-panel dsa-boss"><div class="rows">{rows}</div>'
+            f'<div class="src"><a href="{REPO_URL}" target="_blank">Source code, '
+            "evaluation and notebooks</a></div></div>")  # fmt: skip

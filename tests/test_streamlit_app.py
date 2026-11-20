@@ -1,10 +1,19 @@
-"""Run the Streamlit demo headless (Streamlit's own testing tool) on synthetic artifacts."""
+"""Run the Streamlit demo headless (Streamlit's own testing tool) on synthetic artifacts.
 
+The demo draws its tables and the equipment screen as HTML (`app/components.py`); the
+tests read the data attributes of that HTML (data-weapon, data-slot, data-item...).
+"""
+
+import re
+import sys
 from pathlib import Path
 
 from streamlit.testing.v1 import AppTest
 
-APP = str(Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py")
+APP_DIR = Path(__file__).resolve().parents[1] / "app"
+APP = str(APP_DIR / "streamlit_app.py")
+sys.path.insert(0, str(APP_DIR))
+import components as ui  # noqa: E402
 
 
 def run_app(artifacts_dir, monkeypatch) -> AppTest:
@@ -15,48 +24,79 @@ def run_app(artifacts_dir, monkeypatch) -> AppTest:
     return AppTest.from_file(APP, default_timeout=60).run()
 
 
+def html(app: AppTest, marker: str) -> str:
+    """All the HTML blocks that contain ``marker``, joined."""
+    return "".join(e.value for e in app.get("html") if marker in e.value)
+
+
+def weapons(app: AppTest) -> list[str]:
+    return re.findall(r'<tr data-weapon="([^"]+)"', html(app, "dsa-table"))
+
+
+def slots(app: AppTest) -> list[tuple[str, str, bool]]:
+    """(slot, item, locked) for every tile of the full build, in display order."""
+    found = re.findall(r'data-slot="(\w+)" data-item="([^"]*)" data-locked="(\w+)"',
+                       html(app, "dsa-slot"))  # fmt: skip
+    return [(slot, item.replace("&#x27;", "'"), locked == "true") for slot, item, locked in found]
+
+
+def strong_deprived(app: AppTest) -> AppTest:
+    next(s for s in app.selectbox if s.label == "Starting class").set_value("Deprived").run()
+    next(n for n in app.number_input if n.label == "Strength").set_value(55).run()
+    return app
+
+
 def test_app_renders_recommendations(artifacts_dir, monkeypatch):
     app = run_app(artifacts_dir, monkeypatch)
     assert not app.exception
-    table = app.dataframe[0].value
-    assert len(table) == 4  # all synthetic candidates (k is capped by the catalog)
-    assert "Shield" not in set(table["Type"])
+    ranked = weapons(app)
+    assert len(ranked) == 4  # all synthetic candidates (k is capped by the catalog)
+    assert "Shield" not in ranked
 
 
 def test_strength_build_gets_the_hammer_first(artifacts_dir, monkeypatch):
-    app = run_app(artifacts_dir, monkeypatch)
-    next(s for s in app.selectbox if s.label == "Starting class").set_value("Deprived").run()
-    strength = next(s for s in app.slider if s.label == "Strength")
-    strength.set_value(55).run()
+    app = strong_deprived(run_app(artifacts_dir, monkeypatch))
     assert not app.exception
-    assert app.dataframe[0].value["Weapon"].iloc[0] == "Great Hammer"
-
-
-def build_tables(app: AppTest) -> list:
-    """The full-build tables (weapons, armor, rings, spells): the ones with a Slot column."""
-    return [t.value for t in app.dataframe if "Slot" in t.value.columns]
+    assert weapons(app)[0] == "Great Hammer"
+    level = next(e.value for e in app.get("html") if "Level" in e.value)
+    assert ">46<" in level  # every Deprived stat at 10, strength 55: 90 - 10 + 55 - 89
 
 
 def test_full_build_tab(artifacts_dir, monkeypatch):
-    app = run_app(artifacts_dir, monkeypatch)
-    next(s for s in app.selectbox if s.label == "Starting class").set_value("Deprived").run()
-    next(s for s in app.slider if s.label == "Strength").set_value(55).run()
+    app = strong_deprived(run_app(artifacts_dir, monkeypatch))
     assert not app.exception
-    weapons, armor, *_ = build_tables(app)
-    assert weapons["Slot"].iloc[0] == "Right hand (main)"
-    assert weapons["Item"].iloc[0] == "Great Hammer"
+    tiles = slots(app)
+    assert tiles[0][:2] == ("right1", "Great Hammer")
     # Nothing was entered in the sidebar: the armor is the model's own choice.
-    assert armor["Slot"].tolist() == ["Head", "Chest", "Hands", "Legs"]
-    assert not armor["Item"].str.startswith("🔒").any()
+    armor = [t for t in tiles if t[0] in ("head", "body", "arms", "legs")]
+    assert [t[0] for t in armor] == ["head", "body", "arms", "legs"]
+    assert not any(locked for _, _, locked in armor)
+    assert "Equip load" in html(app, "dsa-stats") and "Attunement slots" in html(app, "dsa-stats")
     next(s for s in app.selectbox if s.label == "Main weapon").set_value("Katana").run()
-    weapons = build_tables(app)[0]
-    assert weapons["Item"].iloc[0] == "🔒 Katana"
+    assert slots(app)[0] == ("right1", "Katana", True)
 
 
 def test_full_build_for_a_boss(artifacts_dir, monkeypatch):
     app = run_app(artifacts_dir, monkeypatch)
-    boss = next(s for s in app.selectbox if s.label == "Prepare for a boss (optional)")
+    boss = next(s for s in app.selectbox if s.label == "Prepare for a boss")
     assert boss.value == "No particular boss" and len(boss.options) == 26
+    assert not html(app, "data-boss=")
     boss.set_value("Old Demon King").run()
     assert not app.exception
-    assert any("Old Demon King" in i.value and "fire" in i.value for i in app.info)
+    panel = html(app, "data-boss=")
+    assert 'data-boss="Old Demon King"' in panel and "fire" in panel and "CC BY-SA" in panel
+
+
+def test_explorer_and_about_tabs(artifacts_dir, monkeypatch):
+    app = run_app(artifacts_dir, monkeypatch)
+    assert "Closest in-game stats" in html(app, "dsa-panel")
+    assert "MugenMonkey" in html(app, "dsa-boss")  # the About panel
+
+
+def test_components_escape_names_and_clip_bars():
+    tile = ui.slot_tile("ring", "Ring", "Havel's Ring+1", "", 0.42, False, ["<b>x</b>"])
+    assert "Havel&#x27;s Ring+1" in tile and "<b>x</b>" not in tile
+    assert "width:100.0%" in ui.bar(1.7) and "width:0.0%" in ui.bar(-1)
+    empty = ui.slot_tile("left2", "Left hand 2", None, "", 0.62, False, [])
+    assert "Empty" in empty and "left empty by the model (62%)" in empty
+    assert "overloaded" in ui.burden_stat(1.2, 60, 50)
