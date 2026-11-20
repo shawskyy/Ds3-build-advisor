@@ -42,8 +42,12 @@ logger = logging.getLogger(__name__)
 
 
 def numpy_forward(weights: dict[str, np.ndarray], tokens: sparse.csr_matrix,
-                  numeric: np.ndarray) -> np.ndarray:  # fmt: skip
-    """Scores (n, n_candidates) from exported weights, identical to the PyTorch model."""
+                  numeric: np.ndarray, output: str = "weapon") -> np.ndarray:  # fmt: skip
+    """Scores (n, n_outputs) from exported weights, identical to the PyTorch model.
+
+    ``output`` names the last layer: "weapon" for this model, "item" for the full-build
+    model of `models/completion.py`, which shares the architecture.
+    """
     tokens = sparse.csr_matrix(tokens)
     tokens.eliminate_zeros()
     counts = np.diff(tokens.indptr)  # number of tokens of each build
@@ -51,7 +55,7 @@ def numpy_forward(weights: dict[str, np.ndarray], tokens: sparse.csr_matrix,
     t = summed / np.maximum(counts, 1)[:, None]  # mean (zeros for an empty bag)
     hidden = np.maximum(np.hstack([t, numeric]) @ weights["w1"].T + weights["b1"], 0)
     z = hidden @ weights["w2"].T + weights["b2"]
-    return z @ weights["weapon_embedding"].T + weights["weapon_bias"]
+    return z @ weights[f"{output}_embedding"].T + weights[f"{output}_bias"]
 
 
 class NeuralRecommender(Recommender):
