@@ -181,3 +181,16 @@ def test_build_for_a_boss(client):
 )
 def test_build_rejects_an_unknown_boss_or_focus(client, body, status):
     assert client.post("/build", json=body).status_code == status
+
+
+def test_items_come_with_picture_links(client):
+    ranked = client.post("/recommend", json={"build": build_request()["build"]}).json()
+    longsword = next(r for r in ranked if r["name"] == "Longsword")  # a real item name
+    assert longsword["image"].startswith("https://static.wikia.nocookie.net/darksouls/")
+    hammer = next(r for r in ranked if r["name"] == "Great Hammer")
+    assert hammer["image"] is None  # no item of that name in the game: no picture
+    shield = next((r for r in ranked if r["name"] == "Shield"), None)
+    assert shield is None or shield["image"] is None  # not a real item name: no picture
+    items = client.post("/build", json=build_request()).json()["items"]
+    assert all("image" in i for i in items)
+    assert all(i["image"] is None for i in items if i["name"] is None)  # empty slots

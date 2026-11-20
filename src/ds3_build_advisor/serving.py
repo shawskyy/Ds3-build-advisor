@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from ds3_build_advisor.boss import BOSS_FOCUS, tilt
 from ds3_build_advisor.config import PROJECT_ROOT
 from ds3_build_advisor.data.catalog import INFUSIONS, STATS
+from ds3_build_advisor.data.images import load_links
 from ds3_build_advisor.features import (
     STYLE_TAGS,
     build_tokens,
@@ -48,6 +49,8 @@ CLASSES = ("Knight", "Mercenary", "Warrior", "Herald", "Thief",
 
 StyleTag = Literal[tuple(STYLE_TAGS)]  # type: ignore[valid-type]
 StatValue = Annotated[int, Field(ge=1, le=99)]
+IMAGE_HELP = ("link to the item's picture on the Dark Souls Wiki (game art by FromSoftware, "
+              "not hosted here); None if the wiki has none")  # fmt: skip
 
 
 class Stats(BaseModel):
@@ -103,6 +106,7 @@ class Recommendation(BaseModel):
     meets_requirements: bool
     missing: dict[str, int] = Field(description="points still needed per stat")
     infusions: list[InfusionSuggestion] = Field(description="top 3, empty if not infusable")
+    image: str | None = Field(default=None, description=IMAGE_HELP)
 
 
 Hand = Literal["right1", "right2", "left1", "left2"]
@@ -137,6 +141,7 @@ class BuildItem(BaseModel):
     locked: bool = Field(description="kept from the request, not chosen by the model")
     alternatives: list[str] = Field(description="next best choices the rules allow")
     infusions: list[InfusionSuggestion] = Field(default_factory=list)
+    image: str | None = Field(default=None, description=IMAGE_HELP)
 
 
 class BossSummary(BaseModel):
@@ -181,6 +186,8 @@ class Advisor:
             int(w): i for i, w in enumerate(self.infusion["prior_weapon_ids"])
         }
         neighbors_path = self.dir / "weapon_neighbors.json"
+        # Links to item pictures (data/images.py); the pictures stay on the wiki.
+        self.image_links = load_links()
         self.neighbors = (
             json.loads(neighbors_path.read_text(encoding="utf-8"))
             if neighbors_path.exists()
@@ -308,6 +315,7 @@ class Advisor:
                     meets_requirements=bool(ok[index]),
                     missing=missing,
                     infusions=suggestions,
+                    image=self.image("weapon", int(weapon.weapon_id)),
                 )
             )
         return results
@@ -367,6 +375,8 @@ class Advisor:
                 probability=round(choice.probability, 4), locked=choice.locked,
                 alternatives=[self._describe(choice.family, i)[0] for i, _ in choice.alternatives],
                 infusions=infusions,
+                image=self.image(next(f.kind for f in FAMILIES if f.name == choice.family),
+                                 choice.item_id),  # fmt: skip
             ))  # fmt: skip
         return FullBuild(
             items=items, weight=round(result.weight, 2), equip_load=round(result.equip_load, 2),
@@ -384,6 +394,18 @@ class Advisor:
             "ring": c["rings"].set_index("ring_id")[["display_name"]].assign(kind="ring"),
             "spell": c["spells"].set_index("spell_id")[["name", "spell_type"]],
         }
+
+    def image(self, kind: str, item_id: int | None) -> str | None:
+        """Link to the picture of an item (kind: weapon, armor, ring or spell)."""
+        if item_id is None:
+            return None
+        table, key = {
+            "weapon": ("weapons", "weapon_id"), "armor": ("armor", "armor_id"),
+            "ring": ("rings", "ring_id"), "spell": ("spells", "spell_id"),
+        }[kind]  # fmt: skip
+        names = self.catalog[table].set_index(key)["name"]  # rings: the base name (no +1)
+        name = names.get(item_id)
+        return self.image_links.get(table, {}).get(name) if name is not None else None
 
     def _describe(self, family: str, item_id: int | None) -> tuple[str | None, str | None]:
         """(name, type) of an item for display; (None, None) for an empty slot."""
@@ -404,7 +426,8 @@ class Advisor:
         names = self.catalog["weapons"].set_index("weapon_id")
         return [
             {"weapon_id": int(w), "name": names.at[int(w), "name"],
-             "weapon_type": names.at[int(w), "weapon_type"], "similarity": round(float(s), 3)}
+             "weapon_type": names.at[int(w), "weapon_type"], "similarity": round(float(s), 3),
+             "image": self.image("weapon", int(w))}
             for w, s in entry[space][:k]
         ]  # fmt: skip
 
