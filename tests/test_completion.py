@@ -48,7 +48,7 @@ def test_training_targets_follow_the_rules(full):
     model = BuildCompleter(profile_only_prob=1.0)  # hide everything
     model._setup(train, encoder)
     rows = np.arange(200)
-    _, _, _, target, m_rows, m_cols = model.training_batch(
+    _, _, _, target, m_rows, m_cols, weight = model.training_batch(
         train, entry_pointers(train), rows, np.random.default_rng(0)
     )
     frame = train.frame.iloc[rows]
@@ -59,10 +59,11 @@ def test_training_targets_follow_the_rules(full):
     assert (target != IGNORE).all()  # everything hidden: every family has a target
     two_rings = frame["ring2_id"].notna().to_numpy()
     assert set(m_rows) == set(np.flatnonzero(two_rings))  # the other ring is masked
+    assert (weight == 1).all()  # profile only: nothing sampled, no weights
 
     model = BuildCompleter(hide_prob=0.0, profile_only_prob=0.0)  # nothing hidden
     model._setup(train, encoder)
-    _, _, _, target, _, _ = model.training_batch(
+    _, _, _, target, _, _, _ = model.training_batch(
         train, entry_pointers(train), rows, np.random.default_rng(0)
     )
     assert (target == IGNORE).all()  # every family decided: nothing to predict
@@ -73,8 +74,8 @@ def test_models_learn_the_slot_rules(full):
     tasks = make_tasks(test, encoder, "full", seed=1)
     popularity = evaluate_tasks(SlotPopularity().fit(train, encoder), tasks)
     cooc = evaluate_tasks(SlotCooccurrence().fit(train, encoder), tasks)
-    # 40 epochs: only a quarter of the training examples are profile-only.
-    neural_model = BuildCompleter(dim=16, hidden=32, max_epochs=40, batch_size=256).fit(
+    # 60 epochs: only a quarter of the training examples are profile-only.
+    neural_model = BuildCompleter(dim=16, hidden=32, max_epochs=60, batch_size=256).fit(
         train, encoder
     )
     neural = evaluate_tasks(neural_model, tasks)
@@ -100,3 +101,27 @@ def test_numpy_scores_match_pytorch(full):
         expected = model.net(indices, offsets, torch.as_tensor(task.numeric, device=model._device))
     np.testing.assert_allclose(model.logits(inputs, task.numeric), expected.cpu().numpy(),
                                rtol=1e-4, atol=1e-4)  # fmt: skip
+
+
+def test_ring_sets_are_seen_at_every_stage_with_weights(full):
+    encoder, train, _ = full
+    model = BuildCompleter(hide_prob=1.0, profile_only_prob=0.0)  # every family undecided
+    model._setup(train, encoder)
+    rows = np.arange(train.profile.shape[0])
+    two_rings = train.frame["ring2_id"].notna().to_numpy()
+    seen = np.zeros(3)
+    rng = np.random.default_rng(0)
+    for _ in range(30):
+        indices, offsets, _, target, _, _, weight = model.training_batch(
+            train, entry_pointers(train), rows, rng
+        )
+        ring = FAMILY_INDEX["ring"]
+        assert (weight[two_rings, ring] == 3).all() and (weight[~two_rings, ring] == 2).all()
+        assert (weight[:, FAMILY_INDEX["head"]] == 1).all()  # single slots: no weight
+        # How many rings are visible ("already chosen") for builds that have two.
+        ring_tokens = encoder.n_profile + encoder.vocab.offset["ring"] + np.arange(4)
+        counts = np.add.reduceat(np.isin(indices, ring_tokens), offsets)
+        seen += np.bincount(counts[two_rings], minlength=3)
+        complete = counts[two_rings] == 2
+        assert (target[two_rings, ring][complete] == encoder.vocab.end("ring")).all()
+    assert (seen / seen.sum() > 0.25).all()  # 0, 1 and 2 chosen: about a third each

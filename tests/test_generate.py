@@ -106,3 +106,22 @@ def test_generated_builds_look_like_real_ones(generator):
     assert families["legs"]["filled_generated"] == 1.0 > families["legs"]["filled_real"]
     assert abs(families["spell"]["items_generated"] - families["spell"]["items_real"]) < 0.1
     assert report["burden_generated"]["at_most_70"] == 1.0
+
+
+def test_casters_still_get_spells_when_some_leave_their_list_blank():
+    """Regression: with 3 spells per caster and 15% of blank lists, "no spell chosen yet"
+    used to look like "this caster uses no spells" and spells were left out."""
+    builds = make_full_builds(3000, many_spells=True, blank_spells=0.15)
+    encoder = SlotEncoder(FULL_CATALOG, min_count=1).fit(builds)
+    model = BuildCompleter(dim=16, hidden=32, max_epochs=40, batch_size=256).fit(
+        encoder.transform(builds), encoder
+    )
+    generator = BuildGenerator(model.weights, encoder.metadata(), FULL_CATALOG)
+    casters = builds[(builds["faith"] >= 40) & (builds["attunement"] >= 18)].head(40)
+    with_spells = 0
+    for row in casters.to_dict("records"):
+        stats = {s: int(row[s]) for s in STRONG}
+        build = generator.complete(*profile(stats, row["two_hand"]), stats=stats,
+                                   two_hand=row["two_hand"])  # fmt: skip
+        with_spells += bool(items(build, "spell"))
+    assert with_spells / len(casters) >= 0.8  # real casters: 85% list their spells

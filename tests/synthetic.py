@@ -83,8 +83,9 @@ FULL_CATALOG = {
         "display_name": ["Ring A", "Ring B", "Havel's Ring", "Havel's Ring+1"],
     }),
     "spells": pd.DataFrame({
-        "spell_id": [1, 2], "name": ["Heal", "Soul Arrow"], "faith_req": [12, 0],
-        "int_req": [0, 10], "slots": [1, 1], "spell_type": ["miracle", "sorcery"],
+        "spell_id": [1, 2, 3, 4], "name": ["Heal", "Soul Arrow", "Force", "Lightning Spear"],
+        "faith_req": [12, 0, 12, 20], "int_req": [0, 10, 0, 0], "slots": [1, 1, 1, 1],
+        "spell_type": ["miracle", "sorcery", "miracle", "miracle"],
     }),
     "effects": pd.DataFrame([{
         "kind": "ring", "item_id": 13, "alters": "equip", "method": "multiply", "value": 1.15,
@@ -94,10 +95,14 @@ FULL_CATALOG = {
 }  # fmt: skip
 
 
-def make_full_builds(n: int, seed: int = 0, naked: float = 0.0) -> pd.DataFrame:
+def make_full_builds(
+    n: int, seed: int = 0, naked: float = 0.0, many_spells: bool = False, blank_spells: float = 0.0
+) -> pd.DataFrame:
     """`make_builds` plus off-hand, armor, rings and spells that follow simple rules.
 
     ``naked``: share of builds that wear no armor at all, at random.
+    ``many_spells``: casters list three miracles instead of one;
+    ``blank_spells``: share of casters who leave their spell list empty, at random.
     """
     frame = make_builds(n, seed)
     rng = np.random.default_rng(seed + 1)
@@ -110,7 +115,11 @@ def make_full_builds(n: int, seed: int = 0, naked: float = 0.0) -> pd.DataFrame:
     frame["arms_id"] = 24.0
     frame["legs_id"] = np.where(rng.random(n) < 0.9, 25.0, np.nan)
     frame["ring2_id"] = np.where(main == 2, 8.0, np.nan)  # ring1: Havel's (13) or Ring A (7)
-    frame["spell1_id"] = np.where(caster, 1.0, np.nan)
+    lists = caster & (rng.random(n) >= blank_spells)
+    frame["spell1_id"] = np.where(lists, 1.0, np.nan)
+    if many_spells:
+        frame["spell2_id"] = np.where(lists, 3.0, np.nan)
+        frame["spell3_id"] = np.where(lists, 4.0, np.nan)
     no_armor = rng.random(n) < naked
     for slot in ("head_id", "body_id", "arms_id", "legs_id"):
         frame.loc[no_armor, slot] = np.nan

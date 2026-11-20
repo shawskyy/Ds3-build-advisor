@@ -8,8 +8,10 @@ slot family (see `slots.py`): which off-hand, which helmet, which next ring...
 Every family is either *decided* (all its items visible: an empty slot is known to be
 empty) or *undecided* (its "unknown" token is added; see `slots.py`), with probability
 ``hide_prob`` per family, or all families are undecided (only the profile is left) with
-probability ``profile_only_prob``. In an undecided ring or spell set, each item may
-still be visible ("already chosen"). For each undecided family the network predicts:
+probability ``profile_only_prob``. In an undecided ring or spell set, some items may be
+chosen already (visible): their number is uniform between 0 and all of them, as along a
+generation that adds them one by one, and the example is weighted so that each of these
+states counts once per build. For each undecided family the network predicts:
 
 * single slot: the hidden item, or END if the slot is empty in the build;
 * rings and spells: one of the hidden items, or END if none is hidden ("the set is
@@ -280,9 +282,26 @@ class BuildCompleter:
         profile_only = rng.random(n_rows) < self.profile_only_prob
         rate = rng.random(n_rows) if self.hide_prob is None else np.full(n_rows, self.hide_prob)
         undecided = profile_only[:, None] | (rng.random((n_rows, n_families)) < rate[:, None])
-        # In an undecided ring or spell set, some items can be chosen already (visible).
-        already = MULTI[family] & ~profile_only[row_of] & (rng.random(len(entry)) < 0.5)
+
+        # In an undecided ring or spell set of k items, m items are already chosen, m
+        # uniform in 0..k: one of the states a generation that adds the items one by one
+        # goes through. Its target is weighted by k + 1, so that each state counts once
+        # per build. (With every item visible at 50%, "nothing chosen yet" would be rare
+        # for a build with 4 spells (1/16) but certain for a build with none, and the
+        # model would learn that a caster with no spell chosen yet probably casts nothing.)
+        key = row_of * n_families + family
+        k = np.bincount(key, minlength=n_rows * n_families).reshape(n_rows, n_families)
+        sampled = MULTI[None, :] & undecided & ~profile_only[:, None]
+        m = np.where(sampled, np.floor(rng.random((n_rows, n_families)) * (k + 1)), 0)
+        by_group = np.lexsort((rng.random(len(entry)), key))  # random order within groups
+        sorted_key = key[by_group]
+        first = np.concatenate([[True], sorted_key[1:] != sorted_key[:-1]]) if len(key) else []
+        group_start = np.maximum.accumulate(np.where(first, np.arange(len(key)), 0))
+        position = np.empty(len(entry), dtype=np.int64)
+        position[by_group] = np.arange(len(entry)) - group_start
+        already = position < m[row_of, family]
         hidden = undecided[row_of, family] & ~already
+        weight = np.where(sampled, k + 1, 1).astype(np.float32)
 
         # Inputs: profile tokens, visible items and one "unknown" token per undecided
         # family, grouped by build for EmbeddingBag.
@@ -301,15 +320,17 @@ class BuildCompleter:
         target = np.where(undecided, self.ends[None, :], IGNORE).astype(np.int64)
         h = np.flatnonzero(hidden)
         h = h[np.lexsort((rng.random(len(h)), family[h], row_of[h]))]
-        key = row_of[h] * n_families + family[h]
-        chosen = h[np.concatenate([[True], key[1:] != key[:-1]])] if len(h) else h
+        hidden_key = row_of[h] * n_families + family[h]
+        new_group = np.concatenate([[True], hidden_key[1:] != hidden_key[:-1]])
+        chosen = h[new_group] if len(h) else h
         target[row_of[chosen], family[chosen]] = local[chosen]
         # Masks: in undecided ring/spell sets, the items other than the target (already
         # chosen, or right answers as well).
         is_chosen = np.zeros(len(entry), bool)
         is_chosen[chosen] = True
         masked = MULTI[family] & undecided[row_of, family] & ~is_chosen
-        return indices, offsets, data.numeric[rows], target, row_of[masked], output[masked]
+        return (indices, offsets, data.numeric[rows], target, row_of[masked], output[masked],
+                weight)  # fmt: skip
 
     # ---------------------------------------------------------------- model ---
 
@@ -359,7 +380,7 @@ class BuildCompleter:
             total, n_targets = 0.0, 0
             for start in range(0, len(order), self.batch_size):
                 rows = order[start : start + self.batch_size]
-                indices, offsets, numeric, target, m_rows, m_cols = self.training_batch(
+                indices, offsets, numeric, target, m_rows, m_cols, weight = self.training_batch(
                     data, ptr, rows, rng
                 )
                 logits = self.net(
@@ -372,13 +393,15 @@ class BuildCompleter:
                     penalty[torch.as_tensor(m_rows, **to), torch.as_tensor(m_cols, **to)] = -1e9
                     logits = logits + penalty
                 target_t = torch.as_tensor(target, **to)
+                weight_t = torch.as_tensor(np.where(target != IGNORE, weight, 0.0), **to)
                 loss = torch.zeros((), **to)
                 for f_index, (lo, hi) in enumerate(self.ranges):
-                    loss = loss + F.cross_entropy(logits[:, lo:hi], target_t[:, f_index],
-                                                  ignore_index=IGNORE, reduction="sum")  # fmt: skip
-                count = int((target != IGNORE).sum())
+                    per_build = F.cross_entropy(logits[:, lo:hi], target_t[:, f_index],
+                                                ignore_index=IGNORE, reduction="none")  # fmt: skip
+                    loss = loss + (per_build * weight_t[:, f_index]).sum()
+                count = float(weight_t.sum())
                 optimizer.zero_grad()
-                (loss / max(count, 1)).backward()
+                (loss / max(count, 1.0)).backward()
                 optimizer.step()
                 total += loss.item()
                 n_targets += count
