@@ -30,6 +30,7 @@ import numpy as np
 import pandas as pd
 from scipy import sparse
 
+from ds3_build_advisor.boss import BOSS_FOCUS, BossMatchups
 from ds3_build_advisor.features import effective_strength
 from ds3_build_advisor.models.neural import numpy_forward
 from ds3_build_advisor.rules import (
@@ -50,6 +51,7 @@ ARMOR_BEAMS = (1, 2, 4, 8, 16)  # the beam widths compared (1: one piece at a ti
 UNLIKELY = 0.01  # an armor piece the network gives less than 1%: an odd choice
 
 ArmorPick = tuple[str, int | None, float, list[tuple[int, float]]]  # family, item, p, alternatives
+Preference = tuple[np.ndarray, float]  # (score per candidate, focus): see `boss.py`
 
 
 @dataclass
@@ -100,12 +102,27 @@ class BuildGenerator:
         armor = catalog["armor"]
         self.armor_set = (armor.set_index("armor_id")["armor_set"].dropna().to_dict()
                           if "armor_set" in armor else {})  # fmt: skip
+        self.matchups = BossMatchups(catalog)
+        self._boss_scores: dict[str, dict[str, np.ndarray]] = {}
+
+    def boss_scores(self, boss: str) -> dict[str, np.ndarray]:
+        """Matchup score of every armor and ring candidate against a boss (`boss.py`)."""
+        if boss not in self._boss_scores:
+            scores = {f: self.matchups.armor_scores(boss, self.candidates[f]) for f in ARMOR}
+            scores["ring"] = self.matchups.ring_scores(boss, self.candidates["ring"])
+            self._boss_scores[boss] = scores
+        return self._boss_scores[boss]
 
     # ---------------------------------------------------------------- scoring ---
 
     def _family_probabilities(self, token_lists: list[list[int]], numeric: np.ndarray,
-                              family: str) -> np.ndarray:  # fmt: skip
-        """(len(token_lists), candidates + END): the family's softmax for each partial build."""
+                              family: str,
+                              prefer: Preference | None = None) -> np.ndarray:  # fmt: skip
+        """(len(token_lists), candidates + END): the family's softmax for each partial build.
+
+        ``prefer`` = (scores, focus) tilts the items toward high scores (a boss matchup),
+        p · exp(focus · score), keeping END's probability: the boss changes which item
+        fills a slot, not whether it is filled."""
         rows = np.repeat(np.arange(len(token_lists)), [len(t) for t in token_lists])
         cols = np.concatenate([np.asarray(t, dtype=np.int64) for t in token_lists])
         x = sparse.csr_matrix((np.ones(len(cols), np.float32), (rows, cols)),
@@ -115,7 +132,14 @@ class BuildGenerator:
         lo = self.offset[family]
         logits = logits[:, lo : lo + len(self.candidates[family]) + 1]
         probabilities = np.exp(logits - logits.max(axis=1, keepdims=True))
-        return probabilities / probabilities.sum(axis=1, keepdims=True)
+        probabilities /= probabilities.sum(axis=1, keepdims=True)
+        if prefer is not None and prefer[1] != 0:
+            scores, focus = prefer
+            items = probabilities[:, :-1]
+            weighted = items * np.exp(focus * scores)[None, :]
+            weighted *= items.sum(axis=1, keepdims=True) / weighted.sum(axis=1, keepdims=True)
+            probabilities[:, :-1] = weighted
+        return probabilities
 
     def _ranked(self, family: str, probabilities: np.ndarray,
                 allowed: np.ndarray) -> tuple[list[int], bool]:  # fmt: skip
@@ -200,9 +224,16 @@ class BuildGenerator:
         locked: dict[str, list[int]] | None = None,
         limit: float = BURDEN_LIMIT,
         n_alternatives: int = 3,
+        boss: str | None = None,
+        boss_focus: float = BOSS_FOCUS,
     ) -> CompletedBuild:
-        """Fill every slot; ``locked`` items (family -> ids) are kept as they are."""
+        """Fill every slot; ``locked`` items (family -> ids) are kept as they are.
+
+        With a ``boss``, armor and rings lean toward protection against what it deals,
+        by ``boss_focus`` (0: ignore the boss)."""
         locked = {f: list(v) for f, v in (locked or {}).items() if v}
+        boss_scores = self.boss_scores(boss) if boss else {}
+        prefer = {f: (s, boss_focus) for f, s in boss_scores.items()}
         tokens = [self.profile_index[t] for t in profile_tokens if t in self.profile_index]
         # Every family starts undecided; it is decided once filled (or left empty).
         tokens += list(self.unknown.values())
@@ -243,7 +274,8 @@ class BuildGenerator:
             limit_items = MAX_ITEMS.get(family, 1)
             chosen = list(locked.get(family, []))
             while len(chosen) < limit_items:
-                probabilities = self._family_probabilities([tokens], numeric, family)[0]
+                probabilities = self._family_probabilities([tokens], numeric, family,
+                                                           prefer.get(family))[0]  # fmt: skip
                 allowed = self._allowed(family, loadout, stats, two_hand, limit, chosen)
                 if not allowed.any():
                     break
@@ -264,7 +296,7 @@ class BuildGenerator:
         # Armor: the pieces the user did not lock, chosen together as a set.
         free = [f for f in ARMOR if f not in locked]
         for family, item, probability, alternatives in self._choose_armor(
-            free, tokens, numeric, loadout, stats, limit, n_alternatives
+            free, tokens, numeric, loadout, stats, limit, n_alternatives, prefer
         ):
             take(family, item, probability, False, alternatives)
             decide(family)
@@ -277,8 +309,8 @@ class BuildGenerator:
         return CompletedBuild(choices, loadout, weight, load, weight / load, total_slots, used)
 
     def _choose_armor(self, families: list[str], tokens: list[int], numeric: np.ndarray,
-                      loadout: Loadout, stats: dict, limit: float,
-                      n_alternatives: int) -> list[ArmorPick]:  # fmt: skip
+                      loadout: Loadout, stats: dict, limit: float, n_alternatives: int,
+                      prefer: dict | None = None) -> list[ArmorPick]:  # fmt: skip
         """The armor pieces, chosen together by a beam search over the four slots.
 
         The four pieces share one weight budget. Chosen one at a time, the likeliest chest
@@ -293,7 +325,8 @@ class BuildGenerator:
         beams = [(0.0, list(tokens), dict(loadout.armor), [])]
         for family in families:
             n = len(self.candidates[family])
-            probabilities = self._family_probabilities([b[1] for b in beams], numeric, family)
+            probabilities = self._family_probabilities([b[1] for b in beams], numeric, family,
+                                                       (prefer or {}).get(family))  # fmt: skip
             expanded = []
             for (score, beam_tokens, armor, picks), p in zip(beams, probabilities, strict=True):
                 state = Loadout(loadout.weapons, armor, loadout.rings, loadout.spells)

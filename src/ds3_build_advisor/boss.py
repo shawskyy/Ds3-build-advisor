@@ -56,7 +56,11 @@ class BossMatchups:
         effects = catalog.get("effects", pd.DataFrame(columns=["kind", "item_id", "alters",
                                                                 "method", "value"]))  # fmt: skip
         self.ring_effects = effects[effects["kind"] == "ring"]
-        self.infusions = catalog["weapon_infusions"].set_index(["weapon_id", "infusion"])
+        # Damage per infusion; without it (older artifacts) every infusion scores 0.
+        infusions = catalog.get("weapon_infusions")
+        self.infusions = (infusions.set_index(["weapon_id", "infusion"]) if infusions is not None
+                          else pd.DataFrame(index=pd.MultiIndex.from_tuples(
+                              [], names=["weapon_id", "infusion"])))  # fmt: skip
 
     def boss(self, name: str) -> dict:
         if name not in self.bosses:
@@ -111,6 +115,7 @@ class BossMatchups:
         return np.array(values)
 
     def infusion_scores(self, name: str, weapon_id: int, infusions: list[str]) -> np.ndarray:
+        """`infusion_values`, standardized among the given infusions."""
         return standardize(self.infusion_values(name, weapon_id, infusions))
 
     # ------------------------------------------------------------ display ---

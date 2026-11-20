@@ -125,9 +125,9 @@ def test_armor_is_chosen_as_a_set(generator, monkeypatch):
     """
     network = generator._family_probabilities
 
-    def known_sets(token_lists, numeric, family):
+    def known_sets(token_lists, numeric, family, prefer=None):
         if family not in ("head", "body"):
-            return network(token_lists, numeric, family)
+            return network(token_lists, numeric, family, prefer)
         rows = []
         for tokens in token_lists:
             p = np.full(len(generator.candidates[family]) + 1, 1e-6)  # + END
@@ -197,3 +197,53 @@ def test_casters_still_get_spells_when_some_leave_their_list_blank():
                                    two_hand=row["two_hand"])  # fmt: skip
         with_spells += bool(items(build, "spell"))
     assert with_spells / len(casters) >= 0.8  # real casters: 85% list their spells
+
+
+def test_a_boss_pulls_armor_toward_protection_from_its_damage(generator, monkeypatch):
+    """Old Demon King deals fire. With fixed probabilities (70% of players wear the Robe,
+    30% the Heavy Armor, each with its own helm), a focus of 1 is enough to prefer the
+    Heavy Armor (fire 12 vs 2) and its helm; without a focus, nothing changes."""
+    network = generator._family_probabilities
+
+    def fixed(token_lists, numeric, family, prefer=None):
+        p = network(token_lists, numeric, family, None)
+        if family in ("head", "body"):
+            p = np.full_like(p, 1e-6)
+            for row, tokens in enumerate(token_lists):
+                if family == "body":
+                    chances = {22: 0.3, 23: 0.7}
+                else:
+                    heavy = generator._token("body", 22) in tokens
+                    chances = {20: 0.99, 21: 0.01} if heavy else {20: 0.01, 21: 0.99}
+                for item, chance in chances.items():
+                    p[row, generator.local[family][item]] = chance
+            p /= p.sum(axis=1, keepdims=True)
+        if prefer is not None:  # the tilt, as in BuildGenerator._family_probabilities
+            items = p[:, :-1] * np.exp(prefer[1] * prefer[0])[None, :]
+            p[:, :-1] = items * p[:, :-1].sum(1, keepdims=True) / items.sum(1, keepdims=True)
+        return p
+
+    monkeypatch.setattr(generator, "_family_probabilities", fixed)
+    tokens, numeric = profile(CASTER)
+    plain = generator.complete(tokens, numeric, stats=CASTER)
+    assert items(plain, "body") == [23] and items(plain, "head") == [21]
+    ignored = generator.complete(tokens, numeric, stats=CASTER, boss="Old Demon King",
+                                 boss_focus=0)  # fmt: skip
+    assert [c.item_id for c in ignored.choices] == [c.item_id for c in plain.choices]
+    boss = generator.complete(tokens, numeric, stats=CASTER, boss="Old Demon King",
+                              boss_focus=1)  # fmt: skip
+    assert items(boss, "body") == [22] and items(boss, "head") == [20]
+    assert boss.burden <= 0.70 + 1e-9
+    assert items(boss, "right1") == items(plain, "right1")  # the weapons are not affected
+
+
+def test_the_boss_tilt_keeps_the_chance_of_an_empty_slot(generator):
+    tokens = [generator.profile_index[t] for t in profile(STRONG)[0]
+              if t in generator.profile_index] + list(generator.unknown.values())  # fmt: skip
+    numeric = profile(STRONG)[1]
+    plain = generator._family_probabilities([tokens], numeric, "head")[0]
+    scores = generator.boss_scores("Old Demon King")["head"]
+    tilted = generator._family_probabilities([tokens], numeric, "head", (scores, 2.0))[0]
+    assert tilted[-1] == pytest.approx(plain[-1]) and tilted.sum() == pytest.approx(1)
+    best = int(np.argmax(scores))  # the helm with the most fire absorption gains
+    assert tilted[best] > plain[best]
