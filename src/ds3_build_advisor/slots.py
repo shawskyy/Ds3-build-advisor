@@ -12,8 +12,10 @@ weapon is a different candidate in ``right2`` and in ``left1``, so the model can
 that shields go in the left hand and backup weapons in the right.
 
 The model sees a build as tokens: the profile tokens of `features.py` (class, stats,
-level, two-handing, style tags) and one token per *visible* item, such as ``left1=w5``
-or ``ring=r13``. Which items are visible changes during training (see
+level, two-handing, style tags), one token per *visible* item, such as ``left1=w5`` or
+``ring=r13``, and one "unknown" token per family that is not decided yet. Without that
+last kind, a missing helmet token would be ambiguous: "the build has no helmet" or "the
+helmet is still to be chosen". Which items are visible changes during training (see
 `models/completion.py`); this module only says which items a build has.
 """
 
@@ -147,12 +149,21 @@ class SlotEncoder:
                 f.name: {"offset": vocab.offset[f.name], "candidates": vocab.candidates[f.name]}
                 for f in FAMILIES
             },
+            "family_order": [f.name for f in FAMILIES],  # order of the "unknown" tokens
         }
 
     @property
-    def n_inputs(self) -> int:
-        """Input tokens: profile tokens first, then one per (family, item) output."""
+    def unknown_offset(self) -> int:
+        """Index of the first "family not decided yet" input token."""
         return self.n_profile + self.vocab.n_outputs
+
+    def unknown_token(self, family: str) -> int:
+        return self.unknown_offset + FAMILY_INDEX[family]
+
+    @property
+    def n_inputs(self) -> int:
+        """Input tokens: profile tokens, one per (family, item) output, one per family."""
+        return self.n_profile + self.vocab.n_outputs + len(FAMILIES)
 
     @staticmethod
     def _profile_tokens(frame: pd.DataFrame) -> list[list[str]]:

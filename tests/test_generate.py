@@ -3,7 +3,7 @@ import pytest
 from synthetic import FULL_CATALOG, make_full_builds
 
 from ds3_build_advisor.features import build_tokens, is_profile_token, numeric_features
-from ds3_build_advisor.generate import BuildGenerator
+from ds3_build_advisor.generate import BuildGenerator, compare_with_real
 from ds3_build_advisor.models.completion import BuildCompleter
 from ds3_build_advisor.slots import SlotEncoder
 
@@ -72,3 +72,37 @@ def test_locked_items_are_kept(generator):
     locked = [c for c in build.choices if c.locked]
     assert [(c.family, c.item_id) for c in locked] == [("left1", 5)]
     assert items(build, "left1") == [5]
+
+
+def test_armor_chosen_last_is_not_mistaken_for_a_naked_build():
+    """Regression: once weapons and rings were chosen, the missing armor tokens used to
+    look like "this build wears no armor" and armor was left empty."""
+    builds = make_full_builds(3000, naked=0.1)  # 10% of the builds wear no armor at all
+    encoder = SlotEncoder(FULL_CATALOG, min_count=1).fit(builds)
+    model = BuildCompleter(dim=16, hidden=32, max_epochs=40, batch_size=256).fit(
+        encoder.transform(builds), encoder
+    )
+    generator = BuildGenerator(model.weights, encoder.metadata(), FULL_CATALOG)
+    sample = builds.sample(60, random_state=0)
+    worn = 0
+    for row in sample.to_dict("records"):
+        stats = {s: int(row[s]) for s in STRONG}
+        build = generator.complete(*profile(stats, row["two_hand"]), stats=stats,
+                                   two_hand=row["two_hand"])  # fmt: skip
+        worn += bool(items(build, "body"))
+    assert worn / len(sample) >= 0.8  # real builds: 90%
+
+
+def test_generated_builds_look_like_real_ones(generator):
+    real = make_full_builds(400, seed=5)
+    report = compare_with_real(generator, real, n=120)
+    families = report["families"]
+    assert families["right1"]["filled_generated"] == 1.0
+    assert families["right1"]["player_item_share"] > 0.9  # the rule-based main weapon
+    # The off-hand and the chest follow the build: same fill rate as the real builds.
+    for family in ("left1", "body"):
+        assert abs(families[family]["filled_generated"] - families[family]["filled_real"]) < 0.1
+    # Legs are missing at random in 10% of real builds; greedy choices always add them.
+    assert families["legs"]["filled_generated"] == 1.0 > families["legs"]["filled_real"]
+    assert abs(families["spell"]["items_generated"] - families["spell"]["items_real"]) < 0.1
+    assert report["burden_generated"]["at_most_70"] == 1.0

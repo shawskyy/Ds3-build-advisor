@@ -41,7 +41,8 @@ def test_profile_tokens_never_contain_items():
     )
     data = encoder.transform(frame)
     assert data.profile.shape == (200, encoder.n_profile)
-    assert encoder.n_inputs == encoder.n_profile + encoder.vocab.n_outputs
+    assert encoder.n_inputs == encoder.n_profile + encoder.vocab.n_outputs + len(FAMILIES)
+    assert encoder.unknown_token("ring") == encoder.unknown_offset + FAMILY_INDEX["ring"]
     outputs = data.entry_output(encoder.vocab)
     assert outputs.max() < encoder.vocab.n_outputs
     hammer = frame["rh1_id"].to_numpy() == 1

@@ -11,7 +11,7 @@ from ds3_build_advisor.models.completion import (
     evaluate_tasks,
     make_tasks,
 )
-from ds3_build_advisor.slots import FAMILY_INDEX, SlotEncoder
+from ds3_build_advisor.slots import FAMILIES, FAMILY_INDEX, SlotEncoder
 
 
 @pytest.fixture(scope="module")
@@ -26,7 +26,8 @@ def test_profile_tasks_show_no_items_and_exclude_other_right_answers(full):
     encoder, _, test = full
     tasks = make_tasks(test, encoder, "profile", seed=0)
     for task in tasks.values():
-        assert task.inputs[:, encoder.n_profile :].nnz == 0
+        assert task.inputs[:, encoder.n_profile : encoder.unknown_offset].nnz == 0
+        assert (task.inputs[:, encoder.unknown_offset :].sum(axis=1) == len(FAMILIES)).all()
     rings = tasks["ring"]
     two_rings = np.diff(rings.exclude.indptr) == 1
     assert two_rings.any()  # builds with two rings exclude the one that is not the target
@@ -37,6 +38,8 @@ def test_full_tasks_hide_only_the_target(full):
     task = make_tasks(test, encoder, "full", seed=0)["head"]
     head_columns = encoder.n_profile + encoder.vocab.offset["head"] + np.arange(2)
     assert task.inputs[:, head_columns].nnz == 0  # the hidden helmet is not an input
+    unknown = task.inputs[:, encoder.unknown_offset :].toarray()
+    assert (unknown[:, FAMILY_INDEX["head"]] == 1).all() and unknown.sum() == len(task)
     assert task.inputs[:, encoder.n_profile :].nnz > 0  # the rest of the build is
 
 
@@ -62,8 +65,7 @@ def test_training_targets_follow_the_rules(full):
     _, _, _, target, _, _ = model.training_batch(
         train, entry_pointers(train), rows, np.random.default_rng(0)
     )
-    assert (target[:, FAMILY_INDEX["right1"]] == IGNORE).all()  # visible slot: no target
-    assert (target[:, FAMILY_INDEX["ring"]] == encoder.vocab.end("ring")).all()  # complete
+    assert (target == IGNORE).all()  # every family decided: nothing to predict
 
 
 def test_models_learn_the_slot_rules(full):

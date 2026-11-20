@@ -14,8 +14,10 @@ the user locked), and the best candidate *that the rules allow* is taken:
 * spells: intelligence and faith meet the requirements (ring stat bonuses included)
   and the spell fits in the free attunement slots.
 
-END ("leave this slot empty" / "no more rings or spells") competes with the items, so
-the network decides, for example, whether a build carries spells at all.
+END ("leave this slot empty" / "no more rings or spells") competes with all the allowed
+items together, so the network decides, for example, whether a build carries spells at
+all. Every family starts "undecided" (see `slots.py`) and is decided once filled, so a
+slot that is simply not chosen yet never looks like an empty one.
 """
 
 from __future__ import annotations
@@ -74,7 +76,10 @@ class BuildGenerator:
         self.local = {
             f: {item: i for i, item in enumerate(ids)} for f, ids in self.candidates.items()
         }
-        self.n_inputs = self.n_profile + len(weights["item_bias"])
+        # Inputs: profile tokens, item tokens, then one "not decided yet" token per family.
+        self.unknown = {f: self.n_profile + len(weights["item_bias"]) + i
+                        for i, f in enumerate(metadata["family_order"])}  # fmt: skip
+        self.n_inputs = self.n_profile + len(weights["item_bias"]) + len(self.unknown)
         self.rules = GameRules(catalog)
         weapons = catalog["weapons"].set_index("weapon_id")
         self.weapon_table = {f: weapons.loc[self.candidates[f]].reset_index()
@@ -162,8 +167,14 @@ class BuildGenerator:
         """Fill every slot; ``locked`` items (family -> ids) are kept as they are."""
         locked = {f: list(v) for f, v in (locked or {}).items() if v}
         tokens = [self.profile_index[t] for t in profile_tokens if t in self.profile_index]
+        # Every family starts undecided; it is decided once filled (or left empty).
+        tokens += list(self.unknown.values())
         loadout = Loadout()
         choices: list[Choice] = []
+
+        def decide(family: str) -> None:
+            if self.unknown[family] in tokens:
+                tokens.remove(self.unknown[family])
 
         def take(family: str, item: int | None, probability: float, is_locked: bool,
                  alternatives: list[tuple[int, float]]) -> None:  # fmt: skip
@@ -182,10 +193,13 @@ class BuildGenerator:
             else:
                 loadout.armor[family] = item
 
-        # Locked items first, so every model choice sees them.
+        # Locked items first, so every model choice sees them. A locked single slot is
+        # decided; a ring or spell set stays open to more items.
         for family in [f.name for f in FAMILIES]:
             for item in locked.get(family, [])[: MAX_ITEMS.get(family, 1)]:
                 take(family, item, 1.0, True, [])
+            if family in locked and family not in MAX_ITEMS:
+                decide(family)
 
         for family in (*HANDS, "ring", "spell", *ARMOR):
             limit_items = MAX_ITEMS.get(family, 1)
@@ -197,11 +211,17 @@ class BuildGenerator:
                 allowed = self._allowed(family, loadout, stats, two_hand, limit, chosen)
                 if not allowed.any():
                     break
-                order = [i for i in np.argsort(-probabilities) if allowed[i]]
-                best = order[0]
                 n = len(self.candidates[family])
+                order = [i for i in np.argsort(-probabilities) if allowed[i] and i < n]
+                # Fill the slot or not: END against *all* the allowed items together.
+                # Compared with the best item alone, END would win whenever the rules rule
+                # out the likeliest items (heavy armor over the weight limit), even though
+                # the model is sure that the slot is used.
+                p_items = float(probabilities[order].sum()) if order else 0.0
+                end_wins = allowed[n] and (not order or probabilities[n] >= p_items)
+                best = n if end_wins else order[0]
                 alternatives = [(self.candidates[family][i], round(float(probabilities[i]), 4))
-                                for i in order[1:] if i < n][:n_alternatives]  # fmt: skip
+                                for i in order if i != best][:n_alternatives]  # fmt: skip
                 if best == n:  # END
                     if family not in MAX_ITEMS:
                         take(family, None, float(probabilities[best]), False, alternatives)
@@ -209,6 +229,7 @@ class BuildGenerator:
                 item = self.candidates[family][best]
                 take(family, item, float(probabilities[best]), False, alternatives)
                 chosen.append(item)
+            decide(family)
 
         effects = self.rules.active_effects(loadout)
         load = equip_load(stats["vitality"], effects)
@@ -216,3 +237,69 @@ class BuildGenerator:
         total_slots = attunement_slots(stats["attunement"], effects)
         used = total_slots - self.rules.free_attunement_slots(loadout, stats["attunement"])
         return CompletedBuild(choices, loadout, weight, load, weight / load, total_slots, used)
+
+
+# ------------------------------------------------------------------ evaluation ---
+
+
+def real_items(row: dict) -> dict[str, list[int]]:
+    """The items of a dataset row, by family."""
+    return {
+        f.name: [int(row[c]) for c in f.columns if c in row and pd.notna(row[c])] for f in FAMILIES
+    }
+
+
+def compare_with_real(generator: BuildGenerator, frame: pd.DataFrame, n: int = 1000,
+                      seed: int = 0) -> dict:  # fmt: skip
+    """Generate builds from the profiles of real builds and compare them with the real ones.
+
+    Per family: how often the slot is filled (rings, spells: how many items) in real and
+    generated builds, and how often the generated item is the player's own (rings,
+    spells: share of generated items that the player also used). Also the burden.
+    This checks what slot-by-slot ranking metrics cannot: whether whole builds look real.
+    """
+    from ds3_build_advisor.features import build_tokens, is_profile_token, numeric_features
+
+    rows = frame.sample(min(n, len(frame)), random_state=seed).to_dict("records")
+    real_fill, gen_fill, hits, totals = {}, {}, {}, {}
+    real_burden, gen_burden = [], []
+    for row in rows:
+        stats = {s: int(row[s]) for s in ("vigor", "attunement", "endurance", "vitality",
+                 "strength", "dexterity", "intelligence", "faith", "luck")}  # fmt: skip
+        tokens = [t for t in build_tokens(row) if is_profile_token(t)]
+        numeric = numeric_features(pd.DataFrame([row]))[0]
+        build = generator.complete(tokens, numeric, stats, two_hand=bool(row["two_hand"]))
+        real = real_items(row)
+        generated = {f.name: [] for f in FAMILIES}
+        for choice in build.choices:
+            if choice.item_id is not None:
+                generated[choice.family].append(choice.item_id)
+        for family in generated:
+            real_fill.setdefault(family, []).append(len(real[family]))
+            gen_fill.setdefault(family, []).append(len(generated[family]))
+            if generated[family] and real[family]:
+                hits[family] = hits.get(family, 0) + len(set(generated[family]) & set(real[family]))
+                totals[family] = totals.get(family, 0) + len(generated[family])
+        gen_burden.append(build.burden)
+        hands = [i for f in ("right1", "right2", "left1", "left2") for i in real[f]]
+        loadout = Loadout(hands, {f: real[f][0] for f in ARMOR if real[f]}, real["ring"],
+                          real["spell"])  # fmt: skip
+        real_burden.append(generator.rules.burden(loadout, stats["vitality"]))
+    single = {f.name for f in FAMILIES if not f.multi}
+    report = {"n": len(rows), "families": {}}
+    for family in real_fill:
+        real_values, gen_values = np.array(real_fill[family]), np.array(gen_fill[family])
+        report["families"][family] = {
+            ("filled_real" if family in single else "items_real"): round(
+                float((real_values > 0).mean() if family in single else real_values.mean()), 3),
+            ("filled_generated" if family in single else "items_generated"): round(
+                float((gen_values > 0).mean() if family in single else gen_values.mean()), 3),
+            "player_item_share": round(hits.get(family, 0) / max(totals.get(family, 0), 1), 3),
+        }  # fmt: skip
+    for name, values in (("real", real_burden), ("generated", gen_burden)):
+        values = np.array(values)
+        report[f"burden_{name}"] = {
+            "median": round(float(np.median(values)), 3),
+            "at_most_70": round(float((values <= 0.7).mean()), 3),
+        }
+    return report

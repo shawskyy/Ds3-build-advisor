@@ -94,8 +94,11 @@ FULL_CATALOG = {
 }  # fmt: skip
 
 
-def make_full_builds(n: int, seed: int = 0) -> pd.DataFrame:
-    """`make_builds` plus off-hand, armor, rings and spells that follow simple rules."""
+def make_full_builds(n: int, seed: int = 0, naked: float = 0.0) -> pd.DataFrame:
+    """`make_builds` plus off-hand, armor, rings and spells that follow simple rules.
+
+    ``naked``: share of builds that wear no armor at all, at random.
+    """
     frame = make_builds(n, seed)
     rng = np.random.default_rng(seed + 1)
     main = frame["target_weapon_id"].to_numpy()
@@ -108,4 +111,7 @@ def make_full_builds(n: int, seed: int = 0) -> pd.DataFrame:
     frame["legs_id"] = np.where(rng.random(n) < 0.9, 25.0, np.nan)
     frame["ring2_id"] = np.where(main == 2, 8.0, np.nan)  # ring1: Havel's (13) or Ring A (7)
     frame["spell1_id"] = np.where(caster, 1.0, np.nan)
+    no_armor = rng.random(n) < naked
+    for slot in ("head_id", "body_id", "arms_id", "legs_id"):
+        frame.loc[no_armor, slot] = np.nan
     return frame

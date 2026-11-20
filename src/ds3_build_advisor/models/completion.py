@@ -4,15 +4,20 @@
 Given the profile and the items already chosen, the model ranks the candidates of each
 slot family (see `slots.py`): which off-hand, which helmet, which next ring...
 
-**Training mimics the use case.** At every epoch each build gets a fresh random mask:
-every item is hidden with probability ``hide_prob``, or all of them are (only the profile
-is left) with probability ``profile_only_prob``. For each family the network must then
-predict one hidden item:
+**Training mimics the use case.** At every epoch each build gets a fresh random mask.
+Every family is either *decided* (all its items visible: an empty slot is known to be
+empty) or *undecided* (its "unknown" token is added; see `slots.py`), with probability
+``hide_prob`` per family, or all families are undecided (only the profile is left) with
+probability ``profile_only_prob``. In an undecided ring or spell set, each item may
+still be visible ("already chosen"). For each undecided family the network predicts:
 
 * single slot: the hidden item, or END if the slot is empty in the build;
 * rings and spells: one of the hidden items, or END if none is hidden ("the set is
   complete"). The other hidden items are right answers too, so they are not penalised,
   and visible ones cannot be chosen twice: both are masked out.
+
+Generation (`generate.py`) follows the same convention, so "the helmet is not chosen
+yet" never looks like "this build has no helmet".
 
 **Architecture** = the main-weapon network (`models/neural.py`): mean of the visible
 tokens' embeddings + numeric stats -> MLP -> a "build vector" -> dot product with one
@@ -81,10 +86,11 @@ def make_tasks(
 ) -> dict[str, Task]:  # fmt: skip
     """One task per family, over the builds that have at least one item of that family.
 
-    ``scenario="full"``: the build's other items stay visible; the other items of the same
-    family are excluded from the ranking (they are already in the build).
-    ``scenario="profile"``: no item is visible; the build's other items of that family are
-    excluded too (they are right answers as well).
+    ``scenario="full"``: the build's other items stay visible and only the target family
+    is undecided; the other items of that family are excluded from the ranking (they are
+    already in the build).
+    ``scenario="profile"``: no item is visible and every family is undecided; the build's
+    other items of that family are excluded too (they are right answers as well).
     """
     if scenario not in ("full", "profile"):
         raise ValueError(f"unknown scenario {scenario!r}")
@@ -113,6 +119,9 @@ def make_tasks(
             visible = profile.indices[profile.indptr[b] : profile.indptr[b + 1]].tolist()
             if scenario == "full":
                 visible += item_column[entries[entries != hidden]].tolist()
+                visible.append(encoder.unknown_token(family.name))
+            else:
+                visible += [encoder.unknown_token(f.name) for f in FAMILIES]
             in_rows += [r] * len(visible)
             in_cols += visible
             others = data.entry_local[own[own != hidden]].tolist()
@@ -185,7 +194,7 @@ class SlotCooccurrence:
 
     def fit(self, data: SlotData, encoder: SlotEncoder) -> Self:
         inputs = full_inputs(data, encoder)
-        n_inputs = encoder.n_inputs
+        n_known = encoder.unknown_offset  # profile and item tokens
         self.table, self.log_prior = {}, {}
         for f_index, family in enumerate(FAMILIES):
             mask = data.entry_family == f_index
@@ -200,9 +209,9 @@ class SlotCooccurrence:
             own = encoder.n_profile + encoder.vocab.offset[family.name] + np.arange(n_items)
             counts[own, np.arange(n_items)] -= item_counts
             totals = counts.sum(axis=0, keepdims=True)
-            self.table[family.name] = np.log(
-                (counts + self.alpha) / (totals + self.alpha * n_inputs)
-            )
+            table = np.log((counts + self.alpha) / (totals + self.alpha * n_known))
+            table[encoder.unknown_offset :] = 0.0  # "not decided yet" tokens carry no evidence
+            self.table[family.name] = table
             self.log_prior[family.name] = np.log(
                 (item_counts + self.alpha) / (len(data) + self.alpha * n_items)
             )
@@ -253,53 +262,53 @@ class BuildCompleter:
         self.ends = np.array([vocab.end(f.name) for f in FAMILIES])
         self.ranges = [(vocab.offset[f.name], vocab.offset[f.name] + vocab.size[f.name])
                        for f in FAMILIES]  # fmt: skip
+        self.unknown_offset = encoder.unknown_offset
 
     def training_batch(self, data: SlotData, ptr: np.ndarray, rows: np.ndarray, rng):
         """Hide a random part of each build; return inputs, targets and masks."""
+        n_rows, n_families = len(rows), len(FAMILIES)
         starts, ends = ptr[rows], ptr[rows + 1]
         counts = ends - starts
-        row_of = np.repeat(np.arange(len(rows)), counts)
+        row_of = np.repeat(np.arange(n_rows), counts)
         entry = np.repeat(starts, counts) + (np.arange(counts.sum()) - np.repeat(
             np.cumsum(counts) - counts, counts))  # fmt: skip
         family, local = data.entry_family[entry], data.entry_local[entry]
         output = self.offsets[family] + local
 
-        profile_only = rng.random(len(rows)) < self.profile_only_prob
-        # hide_prob=None: a new hiding rate per build, uniform in [0, 1], so training sees
-        # every situation from "one item missing" to "almost nothing chosen yet".
-        rate = (
-            rng.random(len(rows)) if self.hide_prob is None else np.full(len(rows), self.hide_prob)
-        )
-        hidden = profile_only[row_of] | (rng.random(len(entry)) < rate[row_of])
+        # Which families are undecided. hide_prob=None: a new rate per build, uniform in
+        # [0, 1], so training sees every stage from "one slot left" to "nothing chosen".
+        profile_only = rng.random(n_rows) < self.profile_only_prob
+        rate = rng.random(n_rows) if self.hide_prob is None else np.full(n_rows, self.hide_prob)
+        undecided = profile_only[:, None] | (rng.random((n_rows, n_families)) < rate[:, None])
+        # In an undecided ring or spell set, some items can be chosen already (visible).
+        already = MULTI[family] & ~profile_only[row_of] & (rng.random(len(entry)) < 0.5)
+        hidden = undecided[row_of, family] & ~already
 
-        # Inputs: profile tokens + visible items, grouped by build for EmbeddingBag.
+        # Inputs: profile tokens, visible items and one "unknown" token per undecided
+        # family, grouped by build for EmbeddingBag.
         block = data.profile[rows].tocsr()
-        tok_rows = np.concatenate([np.repeat(np.arange(len(rows)), np.diff(block.indptr)),
-                                   row_of[~hidden]])  # fmt: skip
-        tok_cols = np.concatenate([block.indices, self.n_profile + output[~hidden]])
+        unknown_rows, unknown_families = np.nonzero(undecided)
+        tok_rows = np.concatenate([np.repeat(np.arange(n_rows), np.diff(block.indptr)),
+                                   row_of[~hidden], unknown_rows])  # fmt: skip
+        tok_cols = np.concatenate([block.indices, self.n_profile + output[~hidden],
+                                   self.unknown_offset + unknown_families])  # fmt: skip
         order = np.argsort(tok_rows, kind="stable")
         indices = tok_cols[order]
-        offsets = np.concatenate([[0], np.cumsum(np.bincount(tok_rows, minlength=len(rows)))[:-1]])
+        offsets = np.concatenate([[0], np.cumsum(np.bincount(tok_rows, minlength=n_rows))[:-1]])
 
-        # Targets: one random hidden item per (build, family)...
-        n_families = len(FAMILIES)
-        target = np.full((len(rows), n_families), IGNORE, dtype=np.int64)
+        # Targets, for undecided families only: one random hidden item, or END (an empty
+        # slot, or a ring/spell set whose items are all chosen already).
+        target = np.where(undecided, self.ends[None, :], IGNORE).astype(np.int64)
         h = np.flatnonzero(hidden)
         h = h[np.lexsort((rng.random(len(h)), family[h], row_of[h]))]
         key = row_of[h] * n_families + family[h]
         chosen = h[np.concatenate([[True], key[1:] != key[:-1]])] if len(h) else h
         target[row_of[chosen], family[chosen]] = local[chosen]
-        # ...or END: an empty single slot, or a ring/spell set with nothing hidden.
-        has_item = np.zeros((len(rows), n_families), bool)
-        has_item[row_of, family] = True
-        has_hidden = np.zeros((len(rows), n_families), bool)
-        has_hidden[row_of[chosen], family[chosen]] = True
-        end = (~has_item & ~MULTI) | (~has_hidden & MULTI)
-        target = np.where(end, self.ends[None, :], target)
-        # Masks: ring/spell items other than the target (visible, or also correct).
+        # Masks: in undecided ring/spell sets, the items other than the target (already
+        # chosen, or right answers as well).
         is_chosen = np.zeros(len(entry), bool)
         is_chosen[chosen] = True
-        masked = MULTI[family] & ~is_chosen
+        masked = MULTI[family] & undecided[row_of, family] & ~is_chosen
         return indices, offsets, data.numeric[rows], target, row_of[masked], output[masked]
 
     # ---------------------------------------------------------------- model ---
