@@ -12,6 +12,7 @@ import pandas as pd
 import streamlit as st
 
 try:
+    from ds3_build_advisor.boss import BOSS_FOCUS
     from ds3_build_advisor.serving import (
         Advisor,
         BuildProfile,
@@ -22,6 +23,7 @@ try:
     )  # fmt: skip
 except ModuleNotFoundError:  # running from a plain checkout without installing the package
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+    from ds3_build_advisor.boss import BOSS_FOCUS
     from ds3_build_advisor.serving import (
         Advisor,
         BuildProfile,
@@ -56,6 +58,7 @@ EMPTY_GROUPS = {
 }
 TABLE_ROW_PX = 35  # height of a Streamlit table row, to size tables without a scroll bar
 LET_MODEL_CHOOSE = "Let the model choose"
+NO_BOSS = "No particular boss"
 
 st.set_page_config(page_title="DS3 Build Advisor", page_icon="⚔️", layout="wide")
 
@@ -168,9 +171,27 @@ with build_tab:
                              help="70% keeps a medium roll; the planner's armor optimizer "
                              "uses 70% by default.")  # fmt: skip
         weapons = {} if main_choice == LET_MODEL_CHOOSE else {"right1": main_choice}
+        left, right = st.columns(2)
+        boss_choice = left.selectbox(
+            "Prepare for a boss (optional)", [NO_BOSS] + options["bosses"],
+            help="Armor and rings lean toward protection against the boss's damage, and the "
+            "main weapon's infusion toward what it is weak to.",
+        )  # fmt: skip
+        boss = None if boss_choice == NO_BOSS else boss_choice
+        focus = right.slider(
+            "Boss focus", 0.0, 5.0, BOSS_FOCUS, 0.5, disabled=boss is None,
+            help="How much the boss matters. An item one standard deviation better against "
+            "the boss gets its odds multiplied by e^focus (0: ignore the boss).",
+        )  # fmt: skip
         try:
             build = advisor.complete_build(
-                FullBuildRequest(build=profile, weapons=weapons, burden_limit=limit / 100)
+                FullBuildRequest(
+                    build=profile,
+                    weapons=weapons,
+                    burden_limit=limit / 100,
+                    boss=boss,
+                    boss_focus=focus,
+                )  # fmt: skip
             )
         except ValidationError as error:
             st.error(str(error))
@@ -179,6 +200,15 @@ with build_tab:
             a.metric("Equip burden", f"{build.burden:.0%}")
             b.metric("Weight / equip load", f"{build.weight:.1f} / {build.equip_load:.1f}")
             c.metric("Attunement slots used", f"{build.attunement_used} / {build.attunement_slots}")
+            if build.boss is not None:
+                b = build.boss
+                facts = [f"**Deals:** {', '.join(b.deals)}"] + [
+                    f"**{label}:** {', '.join(kinds)}"
+                    for label, kinds in (("Weak to", b.weak_to), ("Resists", b.resistant_to),
+                                         ("Immune to", b.immune_to)) if kinds
+                ]  # fmt: skip
+                st.info(f"{b.name} · " + " · ".join(facts))
+                st.caption(f"Boss data: [Dark Souls Wiki]({b.page}) (CC BY-SA 3.0).")
             # Shown in reading order (the items come in the order they were chosen), one
             # table per group, each tall enough that no row hides behind a scroll bar.
             position = {slot: i for i, slot in enumerate(SLOT_LABELS)}

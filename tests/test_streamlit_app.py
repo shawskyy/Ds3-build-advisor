@@ -51,3 +51,12 @@ def test_full_build_tab(artifacts_dir, monkeypatch):
     next(s for s in app.selectbox if s.label == "Main weapon").set_value("Katana").run()
     weapons = build_tables(app)[0]
     assert weapons["Item"].iloc[0] == "🔒 Katana"
+
+
+def test_full_build_for_a_boss(artifacts_dir, monkeypatch):
+    app = run_app(artifacts_dir, monkeypatch)
+    boss = next(s for s in app.selectbox if s.label == "Prepare for a boss (optional)")
+    assert boss.value == "No particular boss" and len(boss.options) == 26
+    boss.set_value("Old Demon King").run()
+    assert not app.exception
+    assert any("Old Demon King" in i.value and "fire" in i.value for i in app.info)
