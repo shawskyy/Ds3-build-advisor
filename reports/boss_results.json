@@ -1,0 +1,130 @@
+{
+  "bosses": {
+    "Darkeater Midir": 31,
+    "Dancer of the Boreal Valley": 18,
+    "Pontiff Sulyvahn": 8,
+    "Demon Prince": 7,
+    "Yhorm the Giant": 6,
+    "Vordt of the Boreal Valley": 6,
+    "Aldrich, Devourer of Gods": 6,
+    "Soul of Cinder": 5,
+    "The Nameless King": 5,
+    "Slave Knight Gael": 5,
+    "Sister Friede": 5,
+    "Crystal Sage": 4,
+    "Abyss Watchers": 4,
+    "Lorian and Lothric (Twin Princes)": 3,
+    "High Lord Wolnir": 2,
+    "Oceiros, the Consumed King": 1,
+    "Iudex Gundyr": 1,
+    "Ancient Wyvern": 1
+  },
+  "groups": {
+    "armor": {
+      "targeted": {
+        "builds": 115,
+        "items": 445,
+        "mean_score": 0.183,
+        "mean_score_ci": [
+          0.049,
+          0.321
+        ],
+        "focus": 0.045,
+        "focus_ci": [
+          -0.151,
+          0.275
+        ],
+        "log_likelihood_gain": 0.2
+      },
+      "control": {
+        "builds": 1845,
+        "items": 7167,
+        "mean_score": 0.149,
+        "mean_score_ci": [
+          0.119,
+          0.178
+        ],
+        "focus": -0.024,
+        "focus_ci": [
+          -0.073,
+          0.025
+        ],
+        "log_likelihood_gain": 0.87
+      }
+    },
+    "rings": {
+      "targeted": {
+        "builds": 118,
+        "items": 458,
+        "mean_score": -0.009,
+        "mean_score_ci": [
+          -0.081,
+          0.071
+        ],
+        "focus": 0.336,
+        "focus_ci": [
+          0.193,
+          0.462
+        ],
+        "log_likelihood_gain": 10.11
+      },
+      "control": {
+        "builds": 1950,
+        "items": 7646,
+        "mean_score": -0.095,
+        "mean_score_ci": [
+          -0.106,
+          -0.085
+        ],
+        "focus": 0.226,
+        "focus_ci": [
+          0.187,
+          0.265
+        ],
+        "log_likelihood_gain": 42.84
+      }
+    }
+  },
+  "focus_curve": {
+    "0.0": {
+      "armor": 0.19,
+      "rings": -0.099,
+      "changed": 0.0
+    },
+    "0.5": {
+      "armor": 0.312,
+      "rings": 0.336,
+      "changed": 0.288
+    },
+    "1.0": {
+      "armor": 0.49,
+      "rings": 0.554,
+      "changed": 0.469
+    },
+    "1.5": {
+      "armor": 0.621,
+      "rings": 0.707,
+      "changed": 0.574
+    },
+    "2.0": {
+      "armor": 0.751,
+      "rings": 0.826,
+      "changed": 0.643
+    },
+    "3.0": {
+      "armor": 0.955,
+      "rings": 1.341,
+      "changed": 0.778
+    },
+    "4.0": {
+      "armor": 1.15,
+      "rings": 1.688,
+      "changed": 0.863
+    },
+    "5.0": {
+      "armor": 1.231,
+      "rings": 1.845,
+      "changed": 0.899
+    }
+  }
+}
