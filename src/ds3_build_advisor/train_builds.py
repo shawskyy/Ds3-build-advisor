@@ -29,6 +29,7 @@ import pandas as pd
 from ds3_build_advisor.config import MODELS_DIR, PROJECT_ROOT
 from ds3_build_advisor.data.catalog import load_catalog
 from ds3_build_advisor.dataset import load_dataset
+from ds3_build_advisor.generate import BuildGenerator, compare_with_real
 from ds3_build_advisor.models.completion import (
     BuildCompleter,
     SlotCooccurrence,
@@ -120,6 +121,11 @@ def run(quick: bool = False) -> dict:
                     results[key]["full"]["mean"]["ndcg@10"],
                     results[key]["profile"]["mean"]["ndcg@10"])  # fmt: skip
 
+    # Whole builds generated from test profiles, compared with what the players wore.
+    generator = BuildGenerator(models["neural"].weights, final_encoder.metadata(), catalog)
+    generation = compare_with_real(generator, test_df, n=200 if quick else 1000, seed=0)
+    logger.info("[generation] %s", generation)
+
     report = {
         "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "quick": quick,
@@ -133,6 +139,7 @@ def run(quick: bool = False) -> dict:
         "tuning": tuning,
         "chosen": {"params": final_params, "epochs": best["epochs"]},
         "results": results,
+        "generation": generation,
         "runtime_minutes": round((time.monotonic() - started) / 60, 1),
     }
     REPORTS_DIR.mkdir(exist_ok=True)
@@ -171,7 +178,26 @@ def results_markdown(report: dict) -> str:
             lines.append(f"| {family} | {n} | " + " | ".join(cells) + " |")
         lines.append("")
     chosen = report["chosen"]
-    lines.append(f"Network: {chosen['params']}, {chosen['epochs']} epochs.")
+    lines += [f"Network: {chosen['params']}, {chosen['epochs']} epochs.", ""]
+
+    generation = report["generation"]
+    lines += [
+        f"Builds generated from {generation['n']:,} test profiles vs the real builds "
+        "(single slots: share filled; rings and spells: items per build; player's item: "
+        "share of generated items the player also used):",
+        "",
+        "| Slot | Real | Generated | Player's item |",
+        "|---|---:|---:|---:|",
+    ]
+    for family, row in generation["families"].items():
+        real, generated, share = row.values()
+        lines.append(f"| {family} | {real:.2f} | {generated:.2f} | {share:.1%} |")
+    real, gen = generation["burden_real"], generation["burden_generated"]
+    lines += [
+        "",
+        f"Burden: median {real['median']:.0%} real vs {gen['median']:.0%} generated; "
+        f"at most 70%: {real['at_most_70']:.0%} real vs {gen['at_most_70']:.0%} generated.",
+    ]
     return "\n".join(lines) + "\n"
 
 
