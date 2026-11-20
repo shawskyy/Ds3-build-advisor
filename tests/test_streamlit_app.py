@@ -32,15 +32,22 @@ def test_strength_build_gets_the_hammer_first(artifacts_dir, monkeypatch):
     assert app.dataframe[0].value["Weapon"].iloc[0] == "Great Hammer"
 
 
+def build_tables(app: AppTest) -> list:
+    """The full-build tables (weapons, armor, rings, spells): the ones with a Slot column."""
+    return [t.value for t in app.dataframe if "Slot" in t.value.columns]
+
+
 def test_full_build_tab(artifacts_dir, monkeypatch):
     app = run_app(artifacts_dir, monkeypatch)
     next(s for s in app.selectbox if s.label == "Starting class").set_value("Deprived").run()
     next(s for s in app.slider if s.label == "Strength").set_value(55).run()
     assert not app.exception
-    build = app.dataframe[1].value  # the second table: the full build
-    main = build.loc[build["Slot"] == "Right hand (main)", "Item"].tolist()
-    assert main == ["Great Hammer"]
-    assert {"Head", "Chest", "Hands", "Legs"} <= set(build["Slot"])
+    weapons, armor, *_ = build_tables(app)
+    assert weapons["Slot"].iloc[0] == "Right hand (main)"
+    assert weapons["Item"].iloc[0] == "Great Hammer"
+    # Nothing was entered in the sidebar: the armor is the model's own choice.
+    assert armor["Slot"].tolist() == ["Head", "Chest", "Hands", "Legs"]
+    assert not armor["Item"].str.startswith("🔒").any()
     next(s for s in app.selectbox if s.label == "Main weapon").set_value("Katana").run()
-    build = app.dataframe[1].value
-    assert build.loc[build["Slot"] == "Right hand (main)", "Item"].tolist() == ["🔒 Katana"]
+    weapons = build_tables(app)[0]
+    assert weapons["Item"].iloc[0] == "🔒 Katana"

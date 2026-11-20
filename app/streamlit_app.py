@@ -37,11 +37,24 @@ STAT_LABELS = {
     "intelligence": "Intelligence", "faith": "Faith", "luck": "Luck",
 }  # fmt: skip
 REPO_URL = "https://github.com/shawskyy/Ds3-build-advisor"
-SLOT_LABELS = {
-    "right1": "Right hand (main)", "right2": "Right hand 2", "left1": "Left hand",
+SLOT_LABELS = {  # in reading order
+    "right1": "Right hand (main)", "left1": "Left hand", "right2": "Right hand 2",
     "left2": "Left hand 2", "head": "Head", "body": "Chest", "arms": "Hands", "legs": "Legs",
     "ring": "Ring", "spell": "Spell",
 }  # fmt: skip
+BUILD_GROUPS = {
+    "Weapons": ("right1", "left1", "right2", "left2"),
+    "Armor": ("head", "body", "arms", "legs"),
+    "Rings": ("ring",),
+    "Spells": ("spell",),
+}
+EMPTY_GROUPS = {
+    "Weapons": "No weapons.",
+    "Armor": "No armor: the model leaves it out, or nothing fits under the weight limit.",
+    "Rings": "No rings.",
+    "Spells": "No spells: this build does not cast (or has no attunement slot).",
+}
+TABLE_ROW_PX = 35  # height of a Streamlit table row, to size tables without a scroll bar
 LET_MODEL_CHOOSE = "Let the model choose"
 
 st.set_page_config(page_title="DS3 Build Advisor", page_icon="⚔️", layout="wide")
@@ -71,7 +84,12 @@ with st.sidebar:
     two_hand = st.checkbox("I two-hand my weapon (strength x1.5 for requirements)")
     style = st.multiselect("Play style (optional)", options["style_tags"])
 
-    with st.expander("Equipment (optional)"):
+    with st.expander("Items you already use (optional)"):
+        st.caption(
+            "Leave these empty and the model picks everything from your class, stats and "
+            "style. Anything you add is kept in the full build (🔒) and refines the "
+            "main-weapon ranking."
+        )
         armor = st.multiselect("Armor", options["armor"], max_selections=4)
         rings = st.multiselect("Rings", options["rings"], max_selections=4)
         spells = st.multiselect("Spells", options["spells"], max_selections=10)
@@ -136,10 +154,11 @@ with build_tab:
     else:
         st.subheader("A complete build for this character")
         st.caption(
-            "Weapons, rings, spells, then armor, chosen one at a time by a second network that "
-            "sees everything chosen so far. Every choice respects the game's rules: stat "
-            "requirements, equip load, attunement slots, one copy of each ring. Armor, rings "
-            "and spells picked in the sidebar are kept."
+            "The model picks every item from your class, stats and style: weapons first, then "
+            "rings and spells, then the armor that fits the weight left. Each choice is made "
+            "by a second network that sees everything chosen so far, and respects the game's "
+            "rules: stat requirements, equip load, attunement slots, one copy of each ring. "
+            "Items added in the sidebar are kept (🔒)."
         )
         left, right = st.columns(2)
         main_choice = left.selectbox(
@@ -160,32 +179,43 @@ with build_tab:
             a.metric("Equip burden", f"{build.burden:.0%}")
             b.metric("Weight / equip load", f"{build.weight:.1f} / {build.equip_load:.1f}")
             c.metric("Attunement slots used", f"{build.attunement_used} / {build.attunement_slots}")
-            build_rows = []
-            for item in build.items:
-                detail = item.item_type or ""
-                if item.infusions:
-                    detail += f" · {item.infusions[0].infusion}"
-                build_rows.append({
-                    "Slot": SLOT_LABELS[item.slot],
-                    "Item": ("🔒 " if item.locked else "") + (item.name or "— (empty)"),
-                    "Type": detail,
-                    "Confidence": 100 * item.probability,
-                    "Alternatives": ", ".join(item.alternatives) or "—",
-                })  # fmt: skip
-            st.dataframe(
-                pd.DataFrame(build_rows),
-                hide_index=True,
-                width="stretch",
-                column_config={
-                    "Confidence": st.column_config.ProgressColumn(
-                        "Confidence",
-                        help="The model's probability for this choice",
-                        format="%.0f%%",
-                        min_value=0,
-                        max_value=100,
-                    ),
-                },  # fmt: skip
-            )
+            # Shown in reading order (the items come in the order they were chosen), one
+            # table per group, each tall enough that no row hides behind a scroll bar.
+            position = {slot: i for i, slot in enumerate(SLOT_LABELS)}
+            items = sorted(build.items, key=lambda item: position[item.slot])
+            for title, slots in BUILD_GROUPS.items():
+                group = [item for item in items if item.slot in slots]
+                st.markdown(f"**{title}**")
+                if not any(item.name for item in group):
+                    st.caption(EMPTY_GROUPS[title])
+                    continue
+                build_rows = []
+                for item in group:
+                    detail = item.item_type or ""
+                    if item.infusions:
+                        detail += f" · {item.infusions[0].infusion}"
+                    build_rows.append({
+                        "Slot": SLOT_LABELS[item.slot],
+                        "Item": ("🔒 " if item.locked else "") + (item.name or "— (empty)"),
+                        "Type": detail,
+                        "Confidence": 100 * item.probability,
+                        "Alternatives": ", ".join(item.alternatives) or "—",
+                    })  # fmt: skip
+                st.dataframe(
+                    pd.DataFrame(build_rows),
+                    hide_index=True,
+                    width="stretch",
+                    height=TABLE_ROW_PX * (len(build_rows) + 1) + 3,
+                    column_config={
+                        "Confidence": st.column_config.ProgressColumn(
+                            "Confidence",
+                            help="The model's probability for this choice",
+                            format="%.0f%%",
+                            min_value=0,
+                            max_value=100,
+                        ),
+                    },  # fmt: skip
+                )
 
 # ------------------------------------------------------------------ explorer ---
 with explorer_tab:
