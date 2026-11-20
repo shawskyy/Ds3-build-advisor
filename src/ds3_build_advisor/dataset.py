@@ -29,6 +29,7 @@ from pathlib import Path
 import pandas as pd
 
 from ds3_build_advisor.config import INTERIM_DATA_DIR, PROCESSED_DATA_DIR
+from ds3_build_advisor.data.bosses import target_bosses
 from ds3_build_advisor.data.catalog import INFUSIONS, STATS, load_catalog
 from ds3_build_advisor.data.collect import BUILDS_DIR
 from ds3_build_advisor.data.storage import load_pages
@@ -148,6 +149,9 @@ def add_targets_and_features(frame: pd.DataFrame, catalog: dict[str, pd.DataFram
 
     text = frame["title"].fillna("") + " " + frame["description"].fillna("")
     frame["tags"] = text.map(extract_tags)
+    # Bosses the build says it is made to beat ("vs Midir"): for evaluating the boss
+    # layer only, never a model input.
+    frame["target_bosses"] = text.map(target_bosses)
     frame["tokens"] = [build_tokens(row) for row in frame.to_dict("records")]
     # Free text is no longer needed: drop it so it never reaches a model or a report.
     return frame.drop(columns=["title", "description"])
@@ -185,6 +189,8 @@ def load_dataset(path: Path = DATASET_PATH) -> pd.DataFrame:
     # Parquet stores list columns as numpy arrays; models expect plain lists.
     frame["tokens"] = frame["tokens"].map(list)
     frame["tags"] = frame["tags"].map(list)
+    if "target_bosses" in frame:
+        frame["target_bosses"] = frame["target_bosses"].map(list)
     return frame
 
 

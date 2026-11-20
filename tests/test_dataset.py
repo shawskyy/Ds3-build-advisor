@@ -66,12 +66,14 @@ def test_level_is_recomputed_from_stats():
 
 
 def test_targets_tags_and_no_free_text():
-    kept, _ = run_clean([build(1), build(2, rh1_id=4.0, rh1_infusion="normal")])
+    kept, _ = run_clean([build(1), build(2, rh1_id=4.0, rh1_infusion="normal",
+                                         description="made to beat Midir")])  # fmt: skip
     out = add_targets_and_features(kept, CATALOG)
     assert out["target_weapon_id"].tolist() == [3, 4]
     assert out["target_infusion"].iloc[0] == "sharp"
     assert pd.isna(out["target_infusion"].iloc[1])  # talisman: not infusable, no target
     assert out["tags"].iloc[0] == ["pvp"]
+    assert out["target_bosses"].tolist() == [[], ["Darkeater Midir"]]
     assert "title" not in out and "description" not in out
 
 
