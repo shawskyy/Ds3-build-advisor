@@ -112,6 +112,26 @@ def test_pictures_are_links_and_escaped():
     assert '<img src="https://img/h.png"' in tile
 
 
+def test_entrance_plays_on_the_first_view_only(artifacts_dir, monkeypatch):
+    app = run_app(artifacts_dir, monkeypatch)
+    assert ".dsa-column:nth-child(3)" in html(app, "--ease-out")  # first run: entrance on
+    app.run()  # any change in the sidebar reruns the script in the same session
+    css = html(app, "--ease-out")
+    assert "dsa-refresh" in css and ".dsa-column:nth-child(3)" not in css
+
+
+def test_motion_is_light_and_respects_reduced_motion():
+    css = ui.CSS + ui.INTRO_CSS
+    assert "transition: all" not in css and "ease-in;" not in css
+    assert "prefers-reduced-motion: reduce" in css and "(hover: hover)" in css
+    rules = ui.stagger(".x li:nth-child({n})", 3, 100, 50).splitlines()
+    assert rules == [
+        ".x li { animation-delay: 200ms; }",  # items after the third wait as long as it
+        ".x li:nth-child(1) { animation-delay: 100ms; }",
+        ".x li:nth-child(2) { animation-delay: 150ms; }",
+    ]
+
+
 def test_background_art_is_a_credited_link(artifacts_dir, monkeypatch):
     assert ui.BACKGROUND["url"].startswith("https://static.wikia.nocookie.net/darksouls/")
     assert ui.BACKGROUND["url"] in ui.CSS and "__BACKGROUND__" not in ui.CSS

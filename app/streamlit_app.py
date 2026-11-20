@@ -58,7 +58,11 @@ LET_MODEL_CHOOSE = "Let the model choose"
 NO_BOSS = "No particular boss"
 
 st.set_page_config(page_title="DS3 Build Advisor", page_icon=":material/swords:", layout="wide")
-st.html(ui.CSS)
+# The entrance animation (rows, tiles and bars appearing in turn) is added to the first
+# run of a session only; later runs, after each change in the sidebar, skip it.
+first_view = not st.session_state.get("shown", False)
+st.session_state.shown = True
+st.html(ui.CSS + (ui.INTRO_CSS if first_view else ""))
 
 
 @st.cache_resource

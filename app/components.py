@@ -51,7 +51,34 @@ CSS = """
   --gold: #c4a66c; --ember: #d9823f; --blood: #b54a40;
   --serif: "EB Garamond", Garamond, Georgia, serif;
   --caps: "Cinzel", "Trajan Pro", Georgia, serif;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);  /* fast start, long soft landing */
 }
+/* Motion. The game's menus fade in out of the dark and never bounce, so every animation
+   here is a fade, sometimes with a short rise, on one strong ease-out curve. Only opacity
+   and transform move (cheap for the browser: no layout). */
+@keyframes dsa-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes dsa-settle { from { opacity: 0; transform: translateY(4px); } }
+@keyframes dsa-fade { from { opacity: 0; } }
+@keyframes dsa-refresh { from { opacity: 0.5; } }
+@keyframes dsa-draw { from { transform: scaleX(0); } }
+@keyframes dsa-kindle { from { background-color: transparent; border-color: var(--line-strong); } }
+/* The title appears once, when the page opens (Streamlit never rebuilds it): overline,
+   title and subtitle rise one after another, then the rule extends out of its diamond. */
+.dsa-hero > * { animation: dsa-rise 700ms var(--ease-out) backwards; }
+.dsa-hero .dsa-overline { animation-duration: 600ms; }
+.dsa-hero .dsa-title { animation-delay: 80ms; }
+.dsa-hero .dsa-sub { animation-delay: 160ms; }
+.dsa-hero .dsa-divider { animation: none; }
+.dsa-hero .dsa-divider::before { animation: dsa-draw 900ms var(--ease-out) 240ms backwards; }
+.dsa-hero .dsa-divider span { animation: dsa-fade 600ms var(--ease-out) 320ms backwards; }
+/* A tab's content settles in when the tab opens, quickly: tabs are switched often. */
+[data-testid="stTabPanel"]:not([data-st-inactive]) {
+  animation: dsa-settle 220ms var(--ease-out); }
+/* Results are rebuilt after every change in the sidebar. Instead of swapping at once,
+   they come back from half opacity: a short pulse that says "updated". */
+.dsa-table, .dsa-equipment, .dsa-spells, .dsa-stats, .dsa-list {
+  animation: dsa-refresh 220ms var(--ease-out); }
+.dsa-panel[data-boss] { animation: dsa-rise 260ms var(--ease-out); }
 /* Streamlit chrome */
 .stApp { background:
   radial-gradient(1200px 500px at 50% -200px, rgba(217,130,63,0.07), transparent 70%),
@@ -79,8 +106,8 @@ CSS = """
 .stTabs [role="tablist"] { gap: 24px; border-bottom: 1px solid var(--line); }
 .stTabs [data-testid="stTab"] p { font-family: var(--caps); letter-spacing: .1em;
   font-size: 13px; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+.stTabs [data-testid="stTab"] p { transition: color 150ms ease; }
 .stTabs [data-testid="stTab"][aria-selected="true"] p { color: var(--text); }
-.stTabs [data-testid="stTab"]:hover p { color: var(--gold); }
 [data-testid="stWidgetLabel"] p { font-family: var(--caps); font-size: 12px;
   letter-spacing: .1em; color: var(--muted); text-transform: uppercase; }
 [data-testid="stExpander"] details { border: 1px solid var(--line); border-radius: 2px; }
@@ -136,8 +163,7 @@ CSS = """
   letter-spacing: .14em; color: var(--muted); text-transform: uppercase; text-align: left;
   padding: 0 10px 8px; border-bottom: 1px solid var(--line-strong); }
 .dsa-table td { padding: 11px 10px; border-bottom: 1px solid var(--line);
-  vertical-align: middle; }
-.dsa-table tr:hover td { background: rgba(196,166,108,0.04); }
+  vertical-align: middle; transition: background-color 150ms ease; }
 .dsa-rank { font-family: var(--caps); color: var(--faint); font-size: 15px; width: 30px; }
 .dsa-thumb { width: 52px; padding-right: 0 !important; }
 .dsa-weapon { display: flex; align-items: center; gap: 12px; }
@@ -209,6 +235,22 @@ CSS = """
 .dsa-list .dsa-name { font-size: 17px; }
 .dsa-list .dsa-type { font-size: 13.5px; }
 
+/* Hover only where there is a mouse: on a phone a tap would leave the highlight stuck. */
+@media (hover: hover) and (pointer: fine) {
+  .stTabs [data-testid="stTab"]:hover p { color: var(--gold); }
+  .dsa-table tr:hover td { background-color: rgba(196,166,108,0.05); }
+  .dsa-sub a:hover, .dsa-boss .src a:hover { color: var(--text); }
+}
+.dsa-sub a, .dsa-boss .src a { transition: color 150ms ease; }
+
+/* With "reduce motion" turned on in the system, nothing moves or grows: the same
+   animations become plain fades (keyframes defined here replace the ones above). */
+@media (prefers-reduced-motion: reduce) {
+  @keyframes dsa-rise { from { opacity: 0; } }
+  @keyframes dsa-settle { from { opacity: 0; } }
+  @keyframes dsa-draw { from { opacity: 0; } }
+}
+
 @media (max-width: 640px) {
   [data-testid="stMain"] { background-size: 100% 440px, 100% 440px, auto 440px; }
   .dsa-hero { min-height: 190px; }
@@ -221,6 +263,56 @@ CSS = """
 }
 </style>
 """.replace("__BACKGROUND__", BACKGROUND["url"])
+
+
+def stagger(selector: str, count: int, start: int, step: int) -> str:
+    """Delays so that the matches of ``selector`` (written with ``{n}``, the item's
+    position) appear one after another: start + (n - 1) * step milliseconds. Items after
+    ``count`` share the last delay, so a long list does not keep the reader waiting."""
+    last = start + (count - 1) * step
+    rules = [f"{selector.replace(':nth-child({n})', '')} {{ animation-delay: {last}ms; }}"]
+    rules += [f"{selector.format(n=n)} {{ animation-delay: {start + (n - 1) * step}ms; }}"
+              for n in range(1, count)]  # fmt: skip
+    return "\n".join(rules)
+
+
+def _intro_css() -> str:
+    rows = ".dsa-table tbody tr:nth-child({n})"
+    items = ".dsa-list li:nth-child({n})"
+    spells = ".dsa-spells .dsa-slot:nth-child({n})"
+    rules = [
+        # The tabs follow the title, then each row, tile and bar comes in turn.
+        '[data-testid="stTabs"] { animation: dsa-fade 500ms var(--ease-out) 200ms backwards; }',
+        ".dsa-table tbody tr, .dsa-slot, .dsa-stat, .dsa-list li {"
+        " animation: dsa-rise 420ms var(--ease-out) backwards; }",
+        ".dsa-bar > span, .dsa-load > span { transform-origin: left;"
+        " animation: dsa-draw 700ms var(--ease-out) backwards; }",
+        ".dsa-pips i.on { animation: dsa-kindle 400ms ease backwards; }",
+        stagger(rows, 10, 150, 40),
+        stagger(rows + " .dsa-bar > span", 10, 270, 40),
+        stagger(items, 8, 60, 40),
+        stagger(items + " .dsa-bar > span", 8, 180, 40),
+        stagger(spells, 10, 60, 40),
+        stagger(spells + " .dsa-bar > span", 10, 180, 40),
+        stagger(".dsa-stat:nth-child({n})", 2, 0, 60),
+        ".dsa-load > span { animation-duration: 900ms; animation-delay: 120ms; }",
+        stagger(".dsa-pips i.on:nth-child({n})", 10, 200, 60),
+    ]
+    # The equipment screen fills column by column, top to bottom (the first child of a
+    # column is its label, so slots start at the second).
+    for column in range(1, 4):
+        for row in range(2, 6):
+            delay = 60 + (column - 1) * 60 + (row - 2) * 50
+            slot = f".dsa-column:nth-child({column}) .dsa-slot:nth-child({row})"
+            rules.append(f"{slot} {{ animation-delay: {delay}ms; }}")
+            rules.append(f"{slot} .dsa-bar > span {{ animation-delay: {delay + 120}ms; }}")
+    return "<style>\n" + "\n".join(rules) + "\n</style>"
+
+
+# The entrance played on the first view only (the app adds it to the first run of a
+# session): results are rebuilt after every change in the sidebar, and a list that rises
+# again each time a stat changes would get in the way.
+INTRO_CSS = _intro_css()
 
 
 def picture(url: str | None, size: int = 40) -> str:
