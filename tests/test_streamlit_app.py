@@ -110,3 +110,11 @@ def test_pictures_are_links_and_escaped():
     )
     tile = ui.slot_tile("head", "Head", "Knight Helm", "", 0.8, False, [], "https://img/h.png")
     assert '<img src="https://img/h.png"' in tile
+
+
+def test_background_art_is_a_credited_link(artifacts_dir, monkeypatch):
+    assert ui.BACKGROUND["url"].startswith("https://static.wikia.nocookie.net/darksouls/")
+    assert ui.BACKGROUND["url"] in ui.CSS and "__BACKGROUND__" not in ui.CSS
+    app = run_app(artifacts_dir, monkeypatch)
+    assert 'class="dsa-hero"' in html(app, "dsa-title")  # the title sits on the art
+    assert "background (Dark Souls III key art)" in html(app, "dsa-boss")  # About tab credit

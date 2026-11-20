@@ -265,8 +265,9 @@ with about_tab:
     facts += [
         ("Bosses", "Game knowledge, not learned: what each boss deals and what hurts it, "
          "from the Dark Souls Wiki on Fandom (CC BY-SA 3.0)."),
-        ("Pictures", "Item pictures are the game's own art (FromSoftware), shown from the "
-         "Dark Souls Wiki on Fandom. They are linked, not stored in this project."),
+        ("Pictures", "Item pictures and the background (Dark Souls III key art) are the "
+         "game's own art (FromSoftware), shown from the Dark Souls Wiki on Fandom. They are "
+         "linked, not stored in this project."),
         ("Data", "Public builds from the MugenMonkey planner. Author names and user ids "
          "are deleted before anything is stored."),
     ]  # fmt: skip

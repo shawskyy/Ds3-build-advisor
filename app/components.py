@@ -34,6 +34,15 @@ INFUSION_KIND = {
     "poison": "poison",
 }  # fmt: skip
 
+# The page background: Dark Souls III key art (the knight in embers, FromSoftware),
+# linked from the Dark Souls Wiki on Fandom like the item pictures; it is not stored here.
+BACKGROUND = {
+    "url": "https://static.wikia.nocookie.net/darksouls/images/2/24/"
+           "Dark_Souls_3_-_E3_artworks_3.jpg/revision/latest/scale-to-width-down/1920"
+           "?cb=20150616181955",
+    "page": "https://darksouls.fandom.com/wiki/File:Dark_Souls_3_-_E3_artworks_3.jpg",
+}  # fmt: skip
+
 CSS = """
 <style>
 :root {
@@ -48,6 +57,23 @@ CSS = """
   radial-gradient(1200px 500px at 50% -200px, rgba(217,130,63,0.07), transparent 70%),
   var(--bg); }
 [data-testid="stHeader"] { background: transparent; }
+/* The art fills the top of the page and scrolls away with it (the main area is the
+   scroll container): darkened on the left for the title, faded into the page below. */
+[data-testid="stMain"] {
+  background-image:
+    linear-gradient(180deg, rgba(11,10,8,0) 0%, rgba(11,10,8,0.2) 38%,
+                    rgba(11,10,8,0.85) 76%, #0b0a08 100%),
+    linear-gradient(90deg, rgba(11,10,8,0.88) 0%, rgba(11,10,8,0.5) 30%,
+                    rgba(11,10,8,0) 62%),
+    url("__BACKGROUND__");
+  background-repeat: no-repeat;
+  background-position: top left, top left, top right;
+  background-size: 100% 600px, 100% 600px, auto 600px;
+  background-attachment: local;
+}
+.dsa-hero { min-height: 250px; display: flex; flex-direction: column;
+  justify-content: flex-end; }
+.dsa-hero .dsa-title, .dsa-hero .dsa-sub { text-shadow: 0 1px 12px rgba(0,0,0,0.85); }
 .block-container { padding: 2.2rem 2.4rem 3rem; max-width: 1180px; }
 [data-testid="stSidebar"] { border-right: 1px solid var(--line); }
 .stTabs [role="tablist"] { gap: 24px; border-bottom: 1px solid var(--line); }
@@ -184,6 +210,8 @@ CSS = """
 .dsa-list .dsa-type { font-size: 13.5px; }
 
 @media (max-width: 640px) {
+  [data-testid="stMain"] { background-size: 100% 440px, 100% 440px, auto 440px; }
+  .dsa-hero { min-height: 190px; }
   .dsa-title { font-size: 32px; }
   .dsa-table .hide-sm { display: none; }
   .dsa-table td { padding: 10px 6px; }
@@ -192,7 +220,7 @@ CSS = """
   .dsa-boss .rows { grid-template-columns: 1fr; gap: 4px; }
 }
 </style>
-"""
+""".replace("__BACKGROUND__", BACKGROUND["url"])
 
 
 def picture(url: str | None, size: int = 40) -> str:
@@ -212,8 +240,9 @@ def divider() -> str:
 
 
 def header(title: str, subtitle_html: str) -> str:
-    return (f'<div class="dsa-overline">Dark Souls III</div><h1 class="dsa-title">'
-            f'{escape(title)}</h1><p class="dsa-sub">{subtitle_html}</p>{divider()}')  # fmt: skip
+    return (f'<div class="dsa-hero"><div class="dsa-overline">Dark Souls III</div>'
+            f'<h1 class="dsa-title">{escape(title)}</h1><p class="dsa-sub">{subtitle_html}</p>'
+            f"{divider()}</div>")  # fmt: skip
 
 
 def section(title: str) -> str:
