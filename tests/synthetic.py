@@ -64,3 +64,48 @@ CATALOG = {
         {"starting_class": "Knight", "level": 9, **BASE_STATS, "vitality": 15, "strength": 13},
     ]),
 }  # fmt: skip
+
+
+# --------------------------------------------------------------- full builds ---
+# Armor, rings and spells for the full-build recommender, with rules it should learn.
+FULL_CATALOG = {
+    "weapons": WEAPONS,
+    "armor": pd.DataFrame({
+        "armor_id": [20, 21, 22, 23, 24, 25],
+        "name": ["Heavy Helm", "Hood", "Heavy Armor", "Robe", "Gloves", "Boots"],
+        "armor_type": ["Head", "Head", "Body", "Body", "Arms", "Legs"],
+        "weight": [6.0, 1.0, 15.0, 3.0, 2.0, 2.0],
+        "fire": [5.0, 1.0, 12.0, 2.0, 1.0, 1.0],
+    }),
+    "rings": pd.DataFrame({
+        "ring_id": [7, 8, 13, 14], "name": ["Ring A", "Ring B", "Havel's Ring", "Havel's Ring"],
+        "rank": [0, 0, 0, 1], "weight": [0.5, 0.5, 1.5, 1.5],
+        "display_name": ["Ring A", "Ring B", "Havel's Ring", "Havel's Ring+1"],
+    }),
+    "spells": pd.DataFrame({
+        "spell_id": [1, 2], "name": ["Heal", "Soul Arrow"], "faith_req": [12, 0],
+        "int_req": [0, 10], "slots": [1, 1], "spell_type": ["miracle", "sorcery"],
+    }),
+    "effects": pd.DataFrame([{
+        "kind": "ring", "item_id": 13, "alters": "equip", "method": "multiply", "value": 1.15,
+        "description": "Increases max equip load by 15%",
+    }]),
+    "starting_classes": CATALOG["starting_classes"],
+}  # fmt: skip
+
+
+def make_full_builds(n: int, seed: int = 0) -> pd.DataFrame:
+    """`make_builds` plus off-hand, armor, rings and spells that follow simple rules."""
+    frame = make_builds(n, seed)
+    rng = np.random.default_rng(seed + 1)
+    main = frame["target_weapon_id"].to_numpy()
+    hammer, caster = main == 1, frame["faith"].to_numpy() >= 40
+    frame["rh1_id"] = main.astype(float)
+    frame["lh1_id"] = np.where(main == 3, 5.0, np.where(caster, 4.0, np.nan))  # shield, talisman
+    frame["head_id"] = np.where(hammer, 20.0, 21.0)  # heavy armor for hammer users
+    frame["body_id"] = np.where(hammer, 22.0, 23.0)
+    frame["arms_id"] = 24.0
+    frame["legs_id"] = np.where(rng.random(n) < 0.9, 25.0, np.nan)
+    frame["ring2_id"] = np.where(main == 2, 8.0, np.nan)  # ring1: Havel's (13) or Ring A (7)
+    frame["spell1_id"] = np.where(caster, 1.0, np.nan)
+    return frame
