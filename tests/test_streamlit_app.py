@@ -30,3 +30,17 @@ def test_strength_build_gets_the_hammer_first(artifacts_dir, monkeypatch):
     strength.set_value(55).run()
     assert not app.exception
     assert app.dataframe[0].value["Weapon"].iloc[0] == "Great Hammer"
+
+
+def test_full_build_tab(artifacts_dir, monkeypatch):
+    app = run_app(artifacts_dir, monkeypatch)
+    next(s for s in app.selectbox if s.label == "Starting class").set_value("Deprived").run()
+    next(s for s in app.slider if s.label == "Strength").set_value(55).run()
+    assert not app.exception
+    build = app.dataframe[1].value  # the second table: the full build
+    main = build.loc[build["Slot"] == "Right hand (main)", "Item"].tolist()
+    assert main == ["Great Hammer"]
+    assert {"Head", "Chest", "Hands", "Legs"} <= set(build["Slot"])
+    next(s for s in app.selectbox if s.label == "Main weapon").set_value("Katana").run()
+    build = app.dataframe[1].value
+    assert build.loc[build["Slot"] == "Right hand (main)", "Item"].tolist() == ["🔒 Katana"]

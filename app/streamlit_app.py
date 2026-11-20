@@ -15,6 +15,7 @@ try:
     from ds3_build_advisor.serving import (
         Advisor,
         BuildProfile,
+        FullBuildRequest,
         RecommendRequest,
         Stats,
         ValidationError,
@@ -24,6 +25,7 @@ except ModuleNotFoundError:  # running from a plain checkout without installing 
     from ds3_build_advisor.serving import (
         Advisor,
         BuildProfile,
+        FullBuildRequest,
         RecommendRequest,
         Stats,
         ValidationError,
@@ -35,6 +37,12 @@ STAT_LABELS = {
     "intelligence": "Intelligence", "faith": "Faith", "luck": "Luck",
 }  # fmt: skip
 REPO_URL = "https://github.com/shawskyy/Ds3-build-advisor"
+SLOT_LABELS = {
+    "right1": "Right hand (main)", "right2": "Right hand 2", "left1": "Left hand",
+    "left2": "Left hand 2", "head": "Head", "body": "Chest", "arms": "Hands", "legs": "Legs",
+    "ring": "Ring", "spell": "Spell",
+}  # fmt: skip
+LET_MODEL_CHOOSE = "Let the model choose"
 
 st.set_page_config(page_title="DS3 Build Advisor", page_icon="⚔️", layout="wide")
 
@@ -76,9 +84,10 @@ with st.sidebar:
 # ------------------------------------------------------------------ main ---
 st.title("⚔️ DS3 Build Advisor")
 st.caption(
-    "Main weapon recommendations for Dark Souls III, learned from about 250,000 real "
-    f"player builds. [Source code and evaluation]({REPO_URL})"
+    "Weapon and full-build recommendations for Dark Souls III, learned from about 250,000 "
+    f"real player builds. [Source code and evaluation]({REPO_URL})"
 )
+weapon_tab, build_tab, explorer_tab = st.tabs(["Main weapon", "Full build", "Weapon explorer"])
 
 profile = BuildProfile(
     starting_class=starting_class, stats=Stats(**stats), two_hand=two_hand, style=style,
@@ -102,46 +111,106 @@ for rank, r in enumerate(recommendations, start=1):
     rows.append({"#": rank, "Weapon": r.name, "Type": r.weapon_type, "Match": 100 * r.score,
                  "Requirements": requirement, "Suggested infusions": infusion})  # fmt: skip
 
-st.subheader("Recommended main weapons")
-st.dataframe(
-    pd.DataFrame(rows),
-    hide_index=True,
-    width="stretch",
-    column_config={
-        "Match": st.column_config.ProgressColumn(
-            "Match",
-            help="Model probability among all weapons",
-            format="%.1f%%",
-            min_value=0,
-            max_value=max(r["Match"] for r in rows) if rows else 1,
-        ),
-    },  # fmt: skip
-)
-st.caption("Match = the model's probability that a player with this build uses the weapon.")
+with weapon_tab:
+    st.subheader("Recommended main weapons")
+    st.dataframe(
+        pd.DataFrame(rows),
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "Match": st.column_config.ProgressColumn(
+                "Match",
+                help="Model probability among all weapons",
+                format="%.1f%%",
+                min_value=0,
+                max_value=max(r["Match"] for r in rows) if rows else 1,
+            ),
+        },  # fmt: skip
+    )
+    st.caption("Match = the model's probability that a player with this build uses the weapon.")
+
+# ------------------------------------------------------------------ full build ---
+with build_tab:
+    if advisor.generator is None:
+        st.info("The full-build model is not available in these artifacts.")
+    else:
+        st.subheader("A complete build for this character")
+        st.caption(
+            "Weapons, rings, spells, then armor, chosen one at a time by a second network that "
+            "sees everything chosen so far. Every choice respects the game's rules: stat "
+            "requirements, equip load, attunement slots, one copy of each ring. Armor, rings "
+            "and spells picked in the sidebar are kept."
+        )
+        left, right = st.columns(2)
+        main_choice = left.selectbox(
+            "Main weapon", [LET_MODEL_CHOOSE] + [r.name for r in recommendations]
+        )
+        limit = right.slider("Max equip burden (%)", 30, 100, 70,
+                             help="70% keeps a medium roll; the planner's armor optimizer "
+                             "uses 70% by default.")  # fmt: skip
+        weapons = {} if main_choice == LET_MODEL_CHOOSE else {"right1": main_choice}
+        try:
+            build = advisor.complete_build(
+                FullBuildRequest(build=profile, weapons=weapons, burden_limit=limit / 100)
+            )
+        except ValidationError as error:
+            st.error(str(error))
+        else:
+            a, b, c = st.columns(3)
+            a.metric("Equip burden", f"{build.burden:.0%}")
+            b.metric("Weight / equip load", f"{build.weight:.1f} / {build.equip_load:.1f}")
+            c.metric("Attunement slots used", f"{build.attunement_used} / {build.attunement_slots}")
+            build_rows = []
+            for item in build.items:
+                detail = item.item_type or ""
+                if item.infusions:
+                    detail += f" · {item.infusions[0].infusion}"
+                build_rows.append({
+                    "Slot": SLOT_LABELS[item.slot],
+                    "Item": ("🔒 " if item.locked else "") + (item.name or "— (empty)"),
+                    "Type": detail,
+                    "Confidence": 100 * item.probability,
+                    "Alternatives": ", ".join(item.alternatives) or "—",
+                })  # fmt: skip
+            st.dataframe(
+                pd.DataFrame(build_rows),
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "Confidence": st.column_config.ProgressColumn(
+                        "Confidence",
+                        help="The model's probability for this choice",
+                        format="%.0f%%",
+                        min_value=0,
+                        max_value=100,
+                    ),
+                },  # fmt: skip
+            )
 
 # ------------------------------------------------------------------ explorer ---
-st.subheader("Weapon explorer: similar by stats vs similar by usage")
-names = {r.name: r.weapon_id for r in recommendations}
-choices = list(names) + [n for n in options["weapons"] if n not in names]
-picked = st.selectbox("Weapon", choices, index=0)
-weapon_id = names.get(picked) or advisor.item_ids["weapons"][picked]
-left, right = st.columns(2)
-for column, space, title, help_text in (
-    (left, "stats", "By in-game stats", "Closest weight, requirements, damage and scaling."),
-    (right, "usage", "By player usage", "Weapons that players with similar builds pick."),
-):
-    with column:
-        st.markdown(f"**{title}**")
-        st.caption(help_text)
-        try:
-            similar = advisor.similar_weapons(weapon_id, space, k=8)
-        except ValidationError:
-            similar = []
-        if similar:
-            st.dataframe(pd.DataFrame(similar)[["name", "weapon_type", "similarity"]],
-                         hide_index=True, width="stretch")  # fmt: skip
-        else:
-            st.info("Not enough builds use this weapon to learn its usage profile.")
+with explorer_tab:
+    st.subheader("Weapon explorer: similar by stats vs similar by usage")
+    names = {r.name: r.weapon_id for r in recommendations}
+    choices = list(names) + [n for n in options["weapons"] if n not in names]
+    picked = st.selectbox("Weapon", choices, index=0)
+    weapon_id = names.get(picked) or advisor.item_ids["weapons"][picked]
+    left, right = st.columns(2)
+    for column, space, title, help_text in (
+        (left, "stats", "By in-game stats", "Closest weight, requirements, damage and scaling."),
+        (right, "usage", "By player usage", "Weapons that players with similar builds pick."),
+    ):
+        with column:
+            st.markdown(f"**{title}**")
+            st.caption(help_text)
+            try:
+                similar = advisor.similar_weapons(weapon_id, space, k=8)
+            except ValidationError:
+                similar = []
+            if similar:
+                st.dataframe(pd.DataFrame(similar)[["name", "weapon_type", "similarity"]],
+                             hide_index=True, width="stretch")  # fmt: skip
+            else:
+                st.info("Not enough builds use this weapon to learn its usage profile.")
 
 meta = advisor.metadata
 with st.expander("About the model"):
