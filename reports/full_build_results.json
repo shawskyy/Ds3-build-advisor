@@ -1,5 +1,5 @@
 {
-  "created_at": "2026-11-20T14:05:46+00:00",
+  "created_at": "2026-11-20T16:46:33+00:00",
   "quick": false,
   "data": {
     "n_train": 170765,
@@ -20,7 +20,7 @@
         "profile": 0.3737,
         "mean": 0.4746
       },
-      "seconds": 420.7
+      "seconds": 539.5
     },
     {
       "params": {
@@ -33,7 +33,7 @@
         "profile": 0.371,
         "mean": 0.4641
       },
-      "seconds": 281.4
+      "seconds": 326.7
     },
     {
       "params": {
@@ -46,7 +46,7 @@
         "profile": 0.3698,
         "mean": 0.4688
       },
-      "seconds": 161.0
+      "seconds": 149.4
     },
     {
       "params": {
@@ -59,7 +59,7 @@
         "profile": 0.3758,
         "mean": 0.4743
       },
-      "seconds": 346.5
+      "seconds": 316.4
     }
   ],
   "chosen": {
@@ -1713,23 +1713,23 @@
       },
       "head": {
         "filled_real": 0.88,
-        "filled_generated": 0.995,
-        "player_item_share": 0.098
+        "filled_generated": 0.996,
+        "player_item_share": 0.107
       },
       "body": {
         "filled_real": 0.895,
         "filled_generated": 0.996,
-        "player_item_share": 0.091
+        "player_item_share": 0.079
       },
       "arms": {
         "filled_real": 0.893,
-        "filled_generated": 0.986,
-        "player_item_share": 0.074
+        "filled_generated": 0.994,
+        "player_item_share": 0.075
       },
       "legs": {
         "filled_real": 0.899,
-        "filled_generated": 0.917,
-        "player_item_share": 0.053
+        "filled_generated": 0.992,
+        "player_item_share": 0.075
       },
       "ring": {
         "items_real": 3.799,
@@ -1747,9 +1747,99 @@
       "at_most_70": 0.651
     },
     "burden_generated": {
-      "median": 0.661,
+      "median": 0.618,
       "at_most_70": 1.0
+    },
+    "armor": {
+      "real": {
+        "all_four": 0.861,
+        "one_set": 0.279,
+        "distinct_chests": 92
+      },
+      "generated": {
+        "all_four": 0.992,
+        "one_set": 0.773,
+        "distinct_chests": 57,
+        "unlikely_piece": 0.056,
+        "player_piece": 0.0841,
+        "pieces": 3557
+      }
     }
   },
-  "runtime_minutes": 25.7
+  "armor_search": {
+    "n": 1000,
+    "real": {
+      "all_four": 0.854,
+      "one_set": 0.263,
+      "distinct_chests": 88
+    },
+    "widths": {
+      "1": {
+        "all_four": 0.892,
+        "one_set": 0.297,
+        "distinct_chests": 60,
+        "unlikely_piece": 0.274,
+        "player_piece": 0.0908,
+        "pieces": 3448
+      },
+      "2": {
+        "all_four": 0.952,
+        "one_set": 0.461,
+        "distinct_chests": 64,
+        "unlikely_piece": 0.182,
+        "player_piece": 0.0801,
+        "pieces": 3507
+      },
+      "4": {
+        "all_four": 0.971,
+        "one_set": 0.627,
+        "distinct_chests": 66,
+        "unlikely_piece": 0.102,
+        "player_piece": 0.0863,
+        "pieces": 3521
+      },
+      "8": {
+        "all_four": 0.983,
+        "one_set": 0.743,
+        "distinct_chests": 63,
+        "unlikely_piece": 0.051,
+        "player_piece": 0.0877,
+        "pieces": 3535
+      },
+      "16": {
+        "all_four": 0.986,
+        "one_set": 0.795,
+        "distinct_chests": 64,
+        "unlikely_piece": 0.023,
+        "player_piece": 0.0856,
+        "pieces": 3541
+      }
+    },
+    "standard_error": 0.0049,
+    "tied": [
+      1,
+      4,
+      8
+    ],
+    "chosen": 8,
+    "test": {
+      "one_at_a_time": {
+        "all_four": 0.917,
+        "one_set": 0.353,
+        "distinct_chests": 54,
+        "unlikely_piece": 0.278,
+        "player_piece": 0.0792,
+        "pieces": 3484
+      },
+      "beam": {
+        "all_four": 0.992,
+        "one_set": 0.773,
+        "distinct_chests": 57,
+        "unlikely_piece": 0.056,
+        "player_piece": 0.0841,
+        "pieces": 3557
+      }
+    }
+  },
+  "runtime_minutes": 28.8
 }

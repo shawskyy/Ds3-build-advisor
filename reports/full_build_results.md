@@ -40,11 +40,31 @@ Builds generated from 1,000 test profiles vs the real builds (single slots: shar
 | right2 | 0.45 | 0.32 | 17.1% |
 | left1 | 0.89 | 1.00 | 22.5% |
 | left2 | 0.53 | 0.47 | 16.6% |
-| head | 0.88 | 0.99 | 9.8% |
-| body | 0.90 | 1.00 | 9.1% |
-| arms | 0.89 | 0.99 | 7.4% |
-| legs | 0.90 | 0.92 | 5.3% |
+| head | 0.88 | 1.00 | 10.7% |
+| body | 0.90 | 1.00 | 7.9% |
+| arms | 0.89 | 0.99 | 7.5% |
+| legs | 0.90 | 0.99 | 7.5% |
 | ring | 3.80 | 4.00 | 45.7% |
 | spell | 1.63 | 1.68 | 36.5% |
 
-Burden: median 68% real vs 66% generated; at most 70%: 65% real vs 100% generated.
+Burden: median 68% real vs 62% generated; at most 70%: 65% real vs 100% generated.
+
+Armor search width, compared on 1,000 validation builds (1 = one piece at a time). Within one standard error (0.5%) of the best share of player's own pieces: 1, 4, 8; of these, the fewest odd pieces: **8**.
+
+| | Real | Beam 1 | Beam 2 | Beam 4 | Beam 8 | Beam 16 |
+|---|---:|---:|---:|---:|---:|---:|
+| All four pieces | 85.4% | 89.2% | 95.2% | 97.1% | 98.3% | 98.6% |
+| One complete set | 26.3% | 29.7% | 46.1% | 62.7% | 74.3% | 79.5% |
+| Different chests | 88 | 60 | 64 | 66 | 63 | 64 |
+| A piece the network gives < 1% | — | 27.4% | 18.2% | 10.2% | 5.1% | 2.3% |
+| Player's own piece | — | 9.1% | 8.0% | 8.6% | 8.8% | 8.6% |
+
+Armor on the test builds, one piece at a time vs chosen as a set:
+
+| | Real | One at a time | As a set |
+|---|---:|---:|---:|
+| All four pieces | 86.1% | 91.7% | 99.2% |
+| One complete set | 27.9% | 35.3% | 77.3% |
+| Different chests | 92 | 54 | 57 |
+| A piece the network gives < 1% | — | 27.8% | 5.6% |
+| Player's own piece | — | 7.9% | 8.4% |
