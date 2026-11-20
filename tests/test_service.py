@@ -150,3 +150,34 @@ def test_build_rejects_impossible_locks(client, body, fragment):
     response = client.post("/build", json=body)
     assert response.status_code == 422
     assert fragment in response.json()["detail"]
+
+
+def test_bosses_endpoint_and_options(client):
+    bosses = client.get("/bosses").json()
+    assert len(bosses) == 25
+    yhorm = next(b for b in bosses if b["name"] == "Yhorm the Giant")
+    assert "fire" in yhorm["immune_to"] and "lightning" in yhorm["weak_to"]
+    assert yhorm["page"].startswith("https://darksouls.fandom.com/wiki/")
+    assert client.get("/options").json()["bosses"][0] == "Iudex Gundyr"  # in game order
+
+
+def test_build_for_a_boss(client):
+    plain = client.post("/build", json=build_request()).json()
+    result = client.post("/build", json=build_request(boss="Old Demon King")).json()
+    assert result["boss"]["name"] == "Old Demon King"
+    assert "fire" in result["boss"]["deals"] and "dark" in result["boss"]["weak_to"]
+    assert plain["boss"] is None
+    # A focus of 0 ignores the boss: the same build as without one.
+    ignored = client.post("/build", json=build_request(boss="Old Demon King", boss_focus=0))
+    assert [i["name"] for i in ignored.json()["items"]] == [i["name"] for i in plain["items"]]
+
+
+@pytest.mark.parametrize(
+    ("body", "status"),
+    [
+        (build_request(boss="Ornstein"), 422),
+        (build_request(boss="Crystal Sage", boss_focus=9), 422),
+    ],
+)
+def test_build_rejects_an_unknown_boss_or_focus(client, body, status):
+    assert client.post("/build", json=body).status_code == status

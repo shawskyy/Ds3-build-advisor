@@ -45,7 +45,7 @@ REPORTS_DIR = PROJECT_ROOT / "reports"
 ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 SCENARIOS = ("full", "profile")
 # Tables the full-build service needs besides those written by train.py.
-SERVING_TABLES = ("armor", "rings", "spells", "effects")
+SERVING_TABLES = ("armor", "rings", "spells", "effects", "weapon_infusions")
 
 
 def grid(quick: bool) -> list[dict]:
@@ -282,7 +282,8 @@ def save_build_artifacts(out: Path, model: BuildCompleter, encoder: SlotEncoder,
     catalog_out = out / "catalog"
     catalog_out.mkdir(exist_ok=True)
     for name in SERVING_TABLES:
-        catalog[name].to_parquet(catalog_out / f"{name}.parquet", index=False)
+        if name in catalog:  # small test catalogs lack some tables
+            catalog[name].to_parquet(catalog_out / f"{name}.parquet", index=False)
 
 
 def main() -> None:

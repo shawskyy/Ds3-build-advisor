@@ -16,6 +16,7 @@ import numpy as np
 import pandas as pd
 from pydantic import BaseModel, Field
 
+from ds3_build_advisor.boss import BOSS_FOCUS, tilt
 from ds3_build_advisor.config import PROJECT_ROOT
 from ds3_build_advisor.data.catalog import INFUSIONS, STATS
 from ds3_build_advisor.features import (
@@ -118,6 +119,13 @@ class FullBuildRequest(BaseModel):
     burden_limit: float = Field(
         default=0.70, gt=0, le=1, description="max share of the equip load (0.70 = 70%)"
     )
+    boss: str | None = Field(
+        default=None, description="prepare for this boss (names: GET /options); armor and "
+        "rings lean toward what protects from its damage, the infusion toward its weaknesses",
+    )  # fmt: skip
+    boss_focus: float = Field(
+        default=BOSS_FOCUS, ge=0, le=5, description="how much the boss matters (0: not at all)"
+    )
 
 
 class BuildItem(BaseModel):
@@ -131,6 +139,15 @@ class BuildItem(BaseModel):
     infusions: list[InfusionSuggestion] = Field(default_factory=list)
 
 
+class BossSummary(BaseModel):
+    name: str
+    page: str = Field(description="wiki page (Dark Souls Wiki on Fandom, CC BY-SA 3.0)")
+    deals: list[str] = Field(description="damage types the boss deals")
+    weak_to: list[str]
+    resistant_to: list[str]
+    immune_to: list[str]
+
+
 class FullBuild(BaseModel):
     items: list[BuildItem]
     weight: float
@@ -138,6 +155,7 @@ class FullBuild(BaseModel):
     burden: float = Field(description="weight / equip load")
     attunement_slots: int
     attunement_used: int
+    boss: BossSummary | None = None
 
 
 class ValidationError(ValueError):
@@ -315,12 +333,17 @@ class Advisor:
             if weapon_id not in self.generator.local[hand]:
                 raise ValidationError(f"{name} cannot be used as {hand}")
             locked[hand] = [weapon_id]
+        boss = request.boss
+        if boss is not None and boss not in self.generator.matchups.bosses:
+            raise ValidationError(f"unknown boss: {boss}")
+        focus = request.boss_focus if boss else 0.0
 
         frame = pd.DataFrame([row])
         tokens = [t for t in build_tokens(row) if is_profile_token(t)]
         result = self.generator.complete(
             tokens, numeric_features(frame)[0], profile.stats.model_dump(),
             two_hand=profile.two_hand, locked=locked, limit=request.burden_limit,
+            boss=boss, boss_focus=focus,
         )  # fmt: skip
 
         items = []
@@ -331,6 +354,11 @@ class Advisor:
                 weapon = self.candidates.set_index("weapon_id").loc[choice.item_id]
                 if weapon["infusable"]:
                     proba = self.suggest_infusions(frame, [choice.item_id])[0]
+                    if boss:  # lean toward what the boss is weak to
+                        scores = self.generator.matchups.infusion_scores(
+                            boss, choice.item_id, list(INFUSIONS)
+                        )
+                        proba = tilt(proba, scores, focus)  # fmt: skip
                     infusions = [InfusionSuggestion(infusion=INFUSIONS[j],
                                                     probability=round(float(proba[j]), 4))
                                  for j in np.argsort(-proba)[:3]]  # fmt: skip
@@ -344,6 +372,7 @@ class Advisor:
             items=items, weight=round(result.weight, 2), equip_load=round(result.equip_load, 2),
             burden=round(result.burden, 4), attunement_slots=result.attunement_slots,
             attunement_used=result.attunement_used,
+            boss=BossSummary(**self.generator.matchups.summary(boss)) if boss else None,
         )  # fmt: skip
 
     @cached_property
@@ -388,4 +417,6 @@ class Advisor:
             "rings": sorted(self.item_ids["rings"]),
             "spells": sorted(self.item_ids["spells"]),
             "weapons": sorted(self.item_ids["weapons"]),
+            # In game order; empty without the full-build model.
+            "bosses": list(self.generator.matchups.bosses) if self.generator else [],
         }

@@ -16,6 +16,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from ds3_build_advisor import __version__
 from ds3_build_advisor.serving import (
     Advisor,
+    BossSummary,
     FullBuild,
     FullBuildRequest,
     Recommendation,
@@ -36,8 +37,9 @@ def create_app(artifacts_dir=None) -> FastAPI:
     app = FastAPI(
         title="DS3 Build Advisor",
         version=__version__,
-        description="Main weapon recommendations for Dark Souls III builds, "
-        "learned from ~250,000 real player builds.",
+        description="Main weapon and full-build recommendations for Dark Souls III, "
+        "learned from ~250,000 real player builds, optionally prepared for a boss. Boss data: "
+        "Dark Souls Wiki on Fandom (CC BY-SA 3.0).",
         lifespan=lifespan,
     )
     app.state.artifacts_dir = artifacts_dir
@@ -77,6 +79,14 @@ def create_app(artifacts_dir=None) -> FastAPI:
             return advisor(request).complete_build(body)
         except ValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @app.get("/bosses")
+    def bosses(request: Request) -> list[BossSummary]:
+        """Every boss: the damage it deals and what it is weak, resistant or immune to."""
+        generator = advisor(request).generator
+        if generator is None:
+            raise HTTPException(status_code=404, detail="the full-build model is not available")
+        return [BossSummary(**generator.matchups.summary(b)) for b in generator.matchups.bosses]
 
     @app.get("/weapons/{weapon_id}/similar")
     def similar(
