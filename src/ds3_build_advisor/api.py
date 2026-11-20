@@ -16,6 +16,8 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from ds3_build_advisor import __version__
 from ds3_build_advisor.serving import (
     Advisor,
+    FullBuild,
+    FullBuildRequest,
     Recommendation,
     RecommendRequest,
     ValidationError,
@@ -63,6 +65,16 @@ def create_app(artifacts_dir=None) -> FastAPI:
     def recommend(body: RecommendRequest, request: Request) -> list[Recommendation]:
         try:
             return advisor(request).recommend(body)
+        except ValidationError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
+
+    @app.post("/build")
+    def build(body: FullBuildRequest, request: Request) -> FullBuild:
+        """A complete build (weapons, armor, rings, spells) that respects the game's rules."""
+        if advisor(request).generator is None:
+            raise HTTPException(status_code=404, detail="the full-build model is not available")
+        try:
+            return advisor(request).complete_build(body)
         except ValidationError as error:
             raise HTTPException(status_code=422, detail=str(error)) from error
 

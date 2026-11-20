@@ -98,3 +98,55 @@ def test_options(client):
     assert "Havel's Ring+1" in options["rings"]
     assert {c["starting_class"] for c in options["classes"]} == {"Deprived", "Knight"}
     assert np.isclose(len(options["style_tags"]), 17)
+
+
+def build_request(**kwargs):
+    stats = {**BASE, "strength": 55, "vitality": 30}
+    body = {"build": {"starting_class": "Deprived", "stats": stats}}
+    for key in ("rings", "armor", "spells"):
+        if key in kwargs:
+            body["build"][key] = kwargs.pop(key)
+    return body | kwargs
+
+
+def test_build_fills_every_slot_under_the_weight_limit(client):
+    response = client.post("/build", json=build_request())
+    assert response.status_code == 200
+    result = response.json()
+    by_slot = {}
+    for item in result["items"]:
+        by_slot.setdefault(item["slot"], []).append(item)
+    assert by_slot["right1"][0]["name"] == "Great Hammer"
+    assert by_slot["right1"][0]["infusions"]  # the main weapon gets infusion suggestions
+    assert by_slot["body"][0]["name"] == "Heavy Armor"
+    assert {"right1", "left1", "head", "body", "arms", "legs"} <= set(by_slot)
+    assert result["burden"] <= 0.70
+    assert abs(result["weight"] - result["burden"] * result["equip_load"]) < 0.01
+
+
+def test_build_keeps_locked_items(client):
+    body = build_request(rings=["Ring B"], armor=["Hood"], weapons={"left1": "Shield"})
+    items = client.post("/build", json=body).json()["items"]
+    locked = {(i["slot"], i["name"]) for i in items if i["locked"]}
+    assert locked == {("ring", "Ring B"), ("head", "Hood"), ("left1", "Shield")}
+    assert [i["name"] for i in items if i["slot"] == "head"] == ["Hood"]
+
+
+def test_build_respects_a_lower_weight_limit(client):
+    result = client.post("/build", json=build_request(burden_limit=0.3)).json()
+    assert result["burden"] <= 0.3
+    assert "Heavy Armor" not in [i["name"] for i in result["items"]]
+
+
+@pytest.mark.parametrize(
+    ("body", "fragment"),
+    [
+        (build_request(weapons={"right1": "Shield"}), "cannot be used as right1"),
+        (build_request(armor=["Hood", "Heavy Helm"]), "two head pieces"),
+        (build_request(rings=["Ring of Nonsense"]), "unknown rings"),
+    ],
+)
+def test_build_rejects_impossible_locks(client, body, fragment):
+    response = client.post("/build", json=body)
+    assert response.status_code == 422
+    assert fragment in response.json()["detail"]

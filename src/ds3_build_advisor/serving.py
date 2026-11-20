@@ -22,11 +22,14 @@ from ds3_build_advisor.features import (
     STYLE_TAGS,
     build_tokens,
     effective_strength,
+    is_profile_token,
     meets_requirements,
     numeric_features,
 )
+from ds3_build_advisor.generate import BuildGenerator
 from ds3_build_advisor.models.infusion import softmax
 from ds3_build_advisor.models.neural import numpy_forward
+from ds3_build_advisor.slots import FAMILIES
 
 DEFAULT_ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
 
@@ -101,6 +104,42 @@ class Recommendation(BaseModel):
     infusions: list[InfusionSuggestion] = Field(description="top 3, empty if not infusable")
 
 
+Hand = Literal["right1", "right2", "left1", "left2"]
+
+
+class FullBuildRequest(BaseModel):
+    build: BuildProfile = Field(
+        description="class, stats, style; its armor, rings and spells are kept in the build "
+        "(other_weapons is ignored here: use `weapons` to keep weapons in given hands)"
+    )
+    weapons: dict[Hand, str] = Field(
+        default_factory=dict, description='weapons to keep, by hand: {"right1": "Claymore"}'
+    )
+    burden_limit: float = Field(
+        default=0.70, gt=0, le=1, description="max share of the equip load (0.70 = 70%)"
+    )
+
+
+class BuildItem(BaseModel):
+    slot: str = Field(description="right1 (main weapon), right2, left1, left2, head, body, "
+                      "arms, legs, ring or spell")  # fmt: skip
+    name: str | None = Field(description="None: the model leaves this slot empty")
+    item_type: str | None
+    probability: float = Field(description="the model's probability for this choice")
+    locked: bool = Field(description="kept from the request, not chosen by the model")
+    alternatives: list[str] = Field(description="next best choices the rules allow")
+    infusions: list[InfusionSuggestion] = Field(default_factory=list)
+
+
+class FullBuild(BaseModel):
+    items: list[BuildItem]
+    weight: float
+    equip_load: float
+    burden: float = Field(description="weight / equip load")
+    attunement_slots: int
+    attunement_used: int
+
+
 class ValidationError(ValueError):
     """Raised for builds that are impossible in the game or name unknown items."""
 
@@ -129,6 +168,15 @@ class Advisor:
             if neighbors_path.exists()
             else {}
         )
+        # The full-build model is optional: older artifact folders do not have it.
+        self.generator = None
+        if (self.dir / "build_model.npz").exists():
+            self.build_metadata = json.loads(
+                (self.dir / "build_metadata.json").read_text(encoding="utf-8")
+            )
+            with np.load(self.dir / "build_model.npz") as weights:
+                build_weights = {name: weights[name] for name in weights.files}
+            self.generator = BuildGenerator(build_weights, self.build_metadata, self.catalog)
 
     # ------------------------------------------------------------ name lookups ---
 
@@ -245,6 +293,76 @@ class Advisor:
                 )
             )
         return results
+
+    # ------------------------------------------------------------ full build ---
+
+    def complete_build(self, request: FullBuildRequest) -> FullBuild:
+        """Fill every slot of the build under the game's rules (`generate.py`)."""
+        if self.generator is None:
+            raise ValidationError("the full-build model is not available")
+        profile = request.build
+        row = self.to_row(profile)  # validates the stats and the item names
+        locked: dict[str, list[int]] = {"ring": self._ids("rings", profile.rings),
+                                        "spell": self._ids("spells", profile.spells)}  # fmt: skip
+        armor_slot = self.catalog["armor"].set_index("armor_id")["armor_type"].str.lower()
+        for armor_id, name in zip(self._ids("armor", profile.armor), profile.armor, strict=True):
+            slot = armor_slot[armor_id]
+            if slot in locked:
+                raise ValidationError(f"two {slot} pieces: {name} and another one")
+            locked[slot] = [armor_id]
+        for hand, name in request.weapons.items():
+            (weapon_id,) = self._ids("weapons", [name])
+            if weapon_id not in self.generator.local[hand]:
+                raise ValidationError(f"{name} cannot be used as {hand}")
+            locked[hand] = [weapon_id]
+
+        frame = pd.DataFrame([row])
+        tokens = [t for t in build_tokens(row) if is_profile_token(t)]
+        result = self.generator.complete(
+            tokens, numeric_features(frame)[0], profile.stats.model_dump(),
+            two_hand=profile.two_hand, locked=locked, limit=request.burden_limit,
+        )  # fmt: skip
+
+        items = []
+        for choice in result.choices:
+            name, item_type = self._describe(choice.family, choice.item_id)
+            infusions = []
+            if choice.family == "right1" and choice.item_id is not None:
+                weapon = self.candidates.set_index("weapon_id").loc[choice.item_id]
+                if weapon["infusable"]:
+                    proba = self.suggest_infusions(frame, [choice.item_id])[0]
+                    infusions = [InfusionSuggestion(infusion=INFUSIONS[j],
+                                                    probability=round(float(proba[j]), 4))
+                                 for j in np.argsort(-proba)[:3]]  # fmt: skip
+            items.append(BuildItem(
+                slot=choice.family, name=name, item_type=item_type,
+                probability=round(choice.probability, 4), locked=choice.locked,
+                alternatives=[self._describe(choice.family, i)[0] for i, _ in choice.alternatives],
+                infusions=infusions,
+            ))  # fmt: skip
+        return FullBuild(
+            items=items, weight=round(result.weight, 2), equip_load=round(result.equip_load, 2),
+            burden=round(result.burden, 4), attunement_slots=result.attunement_slots,
+            attunement_used=result.attunement_used,
+        )  # fmt: skip
+
+    @cached_property
+    def _item_tables(self) -> dict[str, pd.DataFrame]:
+        c = self.catalog
+        return {
+            "weapon": c["weapons"].set_index("weapon_id")[["name", "weapon_type"]],
+            "armor": c["armor"].set_index("armor_id")[["name", "armor_type"]],
+            "ring": c["rings"].set_index("ring_id")[["display_name"]].assign(kind="ring"),
+            "spell": c["spells"].set_index("spell_id")[["name", "spell_type"]],
+        }
+
+    def _describe(self, family: str, item_id: int | None) -> tuple[str | None, str | None]:
+        """(name, type) of an item for display; (None, None) for an empty slot."""
+        if item_id is None:
+            return None, None
+        kind = next(f.kind for f in FAMILIES if f.name == family)
+        name, item_type = self._item_tables[kind].loc[item_id].tolist()
+        return str(name), str(item_type)
 
     # ------------------------------------------------------------ similarity ---
 
