@@ -21,6 +21,7 @@ from ds3_build_advisor.data.catalog import INFUSIONS, STATS
 from ds3_build_advisor.features import (
     STYLE_TAGS,
     build_tokens,
+    effective_strength,
     meets_requirements,
     numeric_features,
 )
@@ -214,15 +215,12 @@ class Advisor:
         infusion_proba = self.suggest_infusions(frame, weapons["weapon_id"].tolist())
 
         stats = frame.iloc[0]
-        effective = {
-            "strength": int(np.floor(stats["strength"] * 1.5)) if stats["two_hand"]
-            else int(stats["strength"]),
-            "dexterity": int(stats["dexterity"]),
-            "intelligence": int(stats["intelligence"]),
-            "faith": int(stats["faith"]),
-        }  # fmt: skip
+        strength = effective_strength(frame["strength"], frame["two_hand"], weapons)[0]
         results = []
         for i, (index, weapon) in enumerate(zip(top, weapons.itertuples(), strict=True)):
+            effective = {"strength": int(strength[i])} | {
+                s: int(stats[s]) for s in ("dexterity", "intelligence", "faith")
+            }
             requirements = {s: int(getattr(weapon, f"req_{s}")) for s in effective}
             missing = {s: r - effective[s] for s, r in requirements.items() if r > effective[s]}
             suggestions = []

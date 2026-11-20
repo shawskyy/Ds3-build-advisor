@@ -132,23 +132,32 @@ def numeric_features(frame: pd.DataFrame) -> np.ndarray:
 # ------------------------------------------------------------------ requirements ---
 
 
-def effective_strength(strength: np.ndarray, two_hand: np.ndarray) -> np.ndarray:
-    """Two-handing a weapon multiplies strength by 1.5 for its requirement check."""
-    return np.where(two_hand, np.floor(strength * 1.5), strength)
+BOW_TYPES = ("Bow", "Greatbow", "Crossbow")
+
+
+def effective_strength(
+    strength: np.ndarray, two_hand: np.ndarray, weapons: pd.DataFrame
+) -> np.ndarray:
+    """Strength used for each (build, weapon) requirement check: (n_builds, n_weapons).
+
+    Same rule as the game planner: two-handing multiplies strength by 1.5 (rounded down,
+    at most 99); bows and crossbows always count as two-handed; weapons wielded as a pair
+    (``dual_wield``: twinblades, paired swords...) never get the bonus.
+    """
+    strength = np.asarray(strength, dtype=float)[:, None]
+    boosted = np.minimum(np.floor(strength * 1.5), 99)
+    two_handed = np.asarray(two_hand, dtype=bool)[:, None]
+    bow = weapons["weapon_type"].isin(BOW_TYPES).to_numpy()[None, :]
+    paired = weapons["dual_wield"].to_numpy(dtype=bool)[None, :]
+    return np.where(paired, strength, np.where(two_handed | bow, boosted, strength))
 
 
 def meets_requirements(frame: pd.DataFrame, weapons: pd.DataFrame) -> np.ndarray:
     """Boolean matrix (n_builds, n_weapons): can each build wield each weapon properly?"""
-    strength = effective_strength(frame["strength"].to_numpy(), frame["two_hand"].to_numpy())
-    checks = [
-        (strength, "req_strength"),
-        (frame["dexterity"].to_numpy(), "req_dexterity"),
-        (frame["intelligence"].to_numpy(), "req_intelligence"),
-        (frame["faith"].to_numpy(), "req_faith"),
-    ]
-    ok = np.ones((len(frame), len(weapons)), dtype=bool)
-    for values, column in checks:
-        ok &= values[:, None] >= weapons[column].to_numpy()[None, :]
+    strength = effective_strength(frame["strength"], frame["two_hand"], weapons)
+    ok = strength >= weapons["req_strength"].to_numpy()[None, :]
+    for stat in ("dexterity", "intelligence", "faith"):
+        ok &= frame[stat].to_numpy()[:, None] >= weapons[f"req_{stat}"].to_numpy()[None, :]
     return ok
 
 

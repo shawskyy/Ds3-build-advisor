@@ -5,6 +5,7 @@ from ds3_build_advisor.features import (
     Encoder,
     bin_label,
     build_tokens,
+    effective_strength,
     extract_tags,
     is_profile_token,
     meets_requirements,
@@ -64,6 +65,22 @@ def test_requirements_use_two_handed_strength(weapons):
     ok = meets_requirements(frame, weapons)
     assert not ok[0, 0]  # 27 < 40 one-handed
     assert ok[1, 0]  # floor(27 * 1.5) = 40 two-handed
+
+
+def test_bows_always_and_paired_weapons_never_get_the_two_handed_bonus():
+    weapons = pd.DataFrame({
+        "weapon_type": ["Bow", "Curved Sword", "Greatsword"],
+        "dual_wield": [False, True, False],
+        "req_strength": [18, 18, 18],
+        "req_dexterity": [0, 0, 0], "req_intelligence": [0, 0, 0], "req_faith": [0, 0, 0],
+    })  # fmt: skip
+    frame = pd.DataFrame({"strength": [12, 12], "dexterity": [10, 10], "intelligence": [10, 10],
+                          "faith": [10, 10], "two_hand": [False, True]})  # fmt: skip
+    ok = meets_requirements(frame, weapons)
+    assert ok[:, 0].all()  # bow: floor(12 * 1.5) = 18 even one-handed
+    assert not ok[:, 1].any()  # twinblades: 12 < 18 even two-handed
+    assert ok.tolist() == [[True, False, False], [True, False, True]]
+    assert effective_strength([80], [True], weapons)[0, 2] == 99  # 120 is capped at 99
 
 
 def test_numeric_features_are_scaled(builds):
