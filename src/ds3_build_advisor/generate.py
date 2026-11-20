@@ -45,7 +45,9 @@ from ds3_build_advisor.slots import FAMILIES
 HANDS = ("right1", "left1", "right2", "left2")
 ARMOR = ("body", "head", "arms", "legs")  # heaviest piece first
 MAX_ITEMS = {"ring": 4, "spell": 10}
-ARMOR_BEAM = 4  # partial armor sets kept (chosen on validation builds, see notebook 05)
+ARMOR_BEAM = 4  # default armor beam; training picks one on validation builds
+ARMOR_BEAMS = (1, 2, 4, 8, 16)  # the beam widths compared (1: one piece at a time)
+UNLIKELY = 0.01  # an armor piece the network gives less than 1%: an odd choice
 
 ArmorPick = tuple[str, int | None, float, list[tuple[int, float]]]  # family, item, p, alternatives
 
@@ -72,8 +74,12 @@ class CompletedBuild:
 
 class BuildGenerator:
     def __init__(self, weights: dict[str, np.ndarray], metadata: dict,
-                 catalog: dict[str, pd.DataFrame]) -> None:  # fmt: skip
+                 catalog: dict[str, pd.DataFrame],
+                 armor_beam: int | None = None) -> None:  # fmt: skip
         self.weights = weights
+        # Partial armor sets kept by the search (1: one piece at a time); training stores
+        # the width it chose in the metadata.
+        self.armor_beam = armor_beam or metadata.get("armor_beam", ARMOR_BEAM)
         self.profile_index = {t: i for i, t in enumerate(metadata["profile_vocabulary"])}
         self.n_profile = len(self.profile_index)
         self.offset = {f: m["offset"] for f, m in metadata["families"].items()}
@@ -91,6 +97,9 @@ class BuildGenerator:
                              for f in HANDS}  # fmt: skip
         spells = catalog["spells"].set_index("spell_id")
         self.spell_req = spells.loc[self.candidates["spell"], ["int_req", "faith_req"]].to_numpy()
+        armor = catalog["armor"]
+        self.armor_set = (armor.set_index("armor_id")["armor_set"].dropna().to_dict()
+                          if "armor_set" in armor else {})  # fmt: skip
 
     # ---------------------------------------------------------------- scoring ---
 
@@ -274,7 +283,7 @@ class BuildGenerator:
 
         The four pieces share one weight budget. Chosen one at a time, the likeliest chest
         can use up the budget and leave only odd, unlikely pieces (or nothing) for the
-        other slots: Havel's Armor with a Loincloth. The beam keeps the `ARMOR_BEAM` best
+        other slots: Havel's Armor with a Loincloth. The beam keeps the `armor_beam` best
         partial sets, scored by the sum of the log probabilities of their pieces (each
         given the pieces before it), and returns the best complete set. Every partial set
         stays under the weight limit, and END is decided per slot as in the greedy loop.
@@ -290,7 +299,7 @@ class BuildGenerator:
                 state = Loadout(loadout.weapons, armor, loadout.rings, loadout.spells)
                 allowed = self._allowed(family, state, stats, False, limit, [])
                 order, end_wins = self._ranked(family, p, allowed)
-                for best in [n] if end_wins else order[:ARMOR_BEAM]:
+                for best in [n] if end_wins else order[: self.armor_beam]:
                     item = None if best == n else self.candidates[family][best]
                     next_tokens = [t for t in beam_tokens if t != self.unknown[family]]
                     next_armor = dict(armor)
@@ -304,7 +313,7 @@ class BuildGenerator:
                     expanded.append((score + float(np.log(max(p[best], 1e-12))), next_tokens,
                                      next_armor, [*picks, pick]))  # fmt: skip
             expanded.sort(key=lambda beam: -beam[0])  # stable: ties keep the likelier piece
-            beams = expanded[:ARMOR_BEAM]
+            beams = expanded[: self.armor_beam]
         return beams[0][3]
 
 
@@ -324,14 +333,16 @@ def compare_with_real(generator: BuildGenerator, frame: pd.DataFrame, n: int = 1
 
     Per family: how often the slot is filled (rings, spells: how many items) in real and
     generated builds, and how often the generated item is the player's own (rings,
-    spells: share of generated items that the player also used). Also the burden.
-    This checks what slot-by-slot ranking metrics cannot: whether whole builds look real.
+    spells: share of generated items that the player also used). Also the burden, and
+    the armor as a whole (`armor_summary`). This checks what slot-by-slot ranking metrics
+    cannot: whether whole builds look real.
     """
     from ds3_build_advisor.features import build_tokens, is_profile_token, numeric_features
 
     rows = frame.sample(min(n, len(frame)), random_state=seed).to_dict("records")
     real_fill, gen_fill, hits, totals = {}, {}, {}, {}
     real_burden, gen_burden = [], []
+    real_armor, gen_armor, unlikely = [], [], 0
     for row in rows:
         stats = {s: int(row[s]) for s in ("vigor", "attunement", "endurance", "vitality",
                  "strength", "dexterity", "intelligence", "faith", "luck")}  # fmt: skip
@@ -354,6 +365,10 @@ def compare_with_real(generator: BuildGenerator, frame: pd.DataFrame, n: int = 1
         loadout = Loadout(hands, {f: real[f][0] for f in ARMOR if real[f]}, real["ring"],
                           real["spell"])  # fmt: skip
         real_burden.append(generator.rules.burden(loadout, stats["vitality"]))
+        real_armor.append(loadout.armor)
+        gen_armor.append(build.loadout.armor)
+        unlikely += any(c.family in ARMOR and c.item_id is not None and not c.locked
+                        and c.probability < UNLIKELY for c in build.choices)  # fmt: skip
     single = {f.name for f in FAMILIES if not f.multi}
     report = {"n": len(rows), "families": {}}
     for family in real_fill:
@@ -371,4 +386,47 @@ def compare_with_real(generator: BuildGenerator, frame: pd.DataFrame, n: int = 1
             "median": round(float(np.median(values)), 3),
             "at_most_70": round(float((values <= 0.7).mean()), 3),
         }
+    armor_hits = sum(hits.get(f, 0) for f in ARMOR)
+    report["armor"] = {
+        "real": armor_summary(real_armor, generator.armor_set),
+        "generated": {
+            **armor_summary(gen_armor, generator.armor_set),
+            "unlikely_piece": round(unlikely / len(rows), 3),
+            "player_piece": round(armor_hits / max(sum(totals.get(f, 0) for f in ARMOR), 1), 3),
+        },
+    }
     return report
+
+
+def armor_summary(sets: list[dict[str, int]], armor_set: dict[int, str]) -> dict:
+    """How whole the armor is: all four pieces worn, one complete set (every piece from the
+    same armor set), and how many different chests appear (variety)."""
+    four = [len(s) == len(ARMOR) for s in sets]
+    names = [{armor_set.get(i) for i in s.values()} for s in sets]  # None: not in a set
+    one_set = [w and len(n) == 1 and None not in n for w, n in zip(four, names, strict=True)]
+    return {
+        "all_four": round(float(np.mean(four)), 3),
+        "one_set": round(float(np.mean(one_set)), 3),
+        "distinct_chests": len({s["body"] for s in sets if "body" in s}),
+    }
+
+
+def choose_armor_beam(generator: BuildGenerator, frame: pd.DataFrame,
+                      widths: tuple[int, ...] = ARMOR_BEAMS, n: int = 1000,
+                      seed: int = 0) -> dict:  # fmt: skip
+    """Compare armor beam widths on builds the model did not train on (validation).
+
+    The chosen width is the one whose armor is most often the players' own (ties: the
+    smaller width). Also reported per width: odd pieces, complete sets, variety.
+    """
+    previous, per_width = generator.armor_beam, {}
+    try:
+        for width in widths:
+            generator.armor_beam = width
+            report = compare_with_real(generator, frame, n=n, seed=seed)
+            per_width[width] = report["armor"]["generated"]
+    finally:
+        generator.armor_beam = previous
+    chosen = max(widths, key=lambda w: (per_width[w]["player_piece"], -w))
+    return {"n": report["n"], "real": report["armor"]["real"],
+            "widths": {str(w): per_width[w] for w in widths}, "chosen": chosen}  # fmt: skip

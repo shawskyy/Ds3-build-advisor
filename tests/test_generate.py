@@ -4,7 +4,12 @@ import pytest
 from synthetic import FULL_CATALOG, make_full_builds
 
 from ds3_build_advisor.features import build_tokens, is_profile_token, numeric_features
-from ds3_build_advisor.generate import BuildGenerator, compare_with_real
+from ds3_build_advisor.generate import (
+    BuildGenerator,
+    armor_summary,
+    choose_armor_beam,
+    compare_with_real,
+)
 from ds3_build_advisor.models.completion import BuildCompleter
 from ds3_build_advisor.slots import SlotEncoder
 
@@ -140,13 +145,36 @@ def test_armor_is_chosen_as_a_set(generator, monkeypatch):
     tokens, numeric = profile(STRONG)
 
     def armor(beam: int) -> tuple[list[int], list[int]]:
-        monkeypatch.setattr("ds3_build_advisor.generate.ARMOR_BEAM", beam)
+        monkeypatch.setattr(generator, "armor_beam", beam)
         build = generator.complete(tokens, numeric, stats=STRONG, limit=0.40)
         assert items(build, "right1") == [1] and build.burden <= 0.40 + 1e-9
         return items(build, "body"), items(build, "head")
 
     assert armor(1) == ([22], [21])  # one at a time: Heavy Armor with a Hood (1%)
     assert armor(4) == ([23], [21])  # together: the Robe and its Hood
+
+
+def test_armor_summary():
+    sets = {1: "Knight Set", 2: "Knight Set", 3: "Knight Set", 4: "Knight Set", 5: "Thief Set"}
+    knight = {"head": 1, "body": 2, "arms": 3, "legs": 4}
+    report = armor_summary(
+        [knight, {**knight, "legs": 5}, {**knight, "legs": 6}, {"body": 2}], sets
+    )
+    # Mixed sets, a piece outside any set and a lone chest are not complete sets.
+    assert report == {"all_four": 0.75, "one_set": 0.25, "distinct_chests": 1}
+
+
+def test_the_armor_beam_is_chosen_on_held_out_builds(generator):
+    held_out = make_full_builds(300, seed=9)
+    search = choose_armor_beam(generator, held_out, widths=(1, 4), n=60)
+    assert search["chosen"] in (1, 4) and set(search["widths"]) == {"1", "4"}
+    assert set(search["widths"]["4"]) == {"all_four", "one_set", "distinct_chests",
+                                          "unlikely_piece", "player_piece"}  # fmt: skip
+    assert generator.armor_beam == 4  # the generator's own width is left as it was
+    # Training stores the chosen width with the model; the generator reads it back.
+    encoder = SlotEncoder(FULL_CATALOG, min_count=1).fit(make_full_builds(3000))  # as above
+    metadata = {**encoder.metadata(), "armor_beam": 2}
+    assert BuildGenerator(generator.weights, metadata, FULL_CATALOG).armor_beam == 2
 
 
 def test_casters_still_get_spells_when_some_leave_their_list_blank():

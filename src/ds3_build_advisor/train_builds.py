@@ -29,7 +29,7 @@ import pandas as pd
 from ds3_build_advisor.config import MODELS_DIR, PROJECT_ROOT
 from ds3_build_advisor.data.catalog import load_catalog
 from ds3_build_advisor.dataset import load_dataset
-from ds3_build_advisor.generate import BuildGenerator, compare_with_real
+from ds3_build_advisor.generate import BuildGenerator, choose_armor_beam, compare_with_real
 from ds3_build_advisor.models.completion import (
     BuildCompleter,
     SlotCooccurrence,
@@ -81,7 +81,7 @@ def run(quick: bool = False) -> dict:
     train, val = encoder.transform(train_df), encoder.transform(val_df)
     valid = [make_tasks(val, encoder, s, seed=i + 1, max_builds=5000)
              for i, s in enumerate(SCENARIOS)]  # fmt: skip
-    tuning = []
+    tuning, tuned_weights = [], []
     for params in grid(quick):
         t0 = time.monotonic()
         model = BuildCompleter(valid=valid, **params).fit(train, encoder)
@@ -94,10 +94,18 @@ def run(quick: bool = False) -> dict:
                  "seconds": round(time.monotonic() - t0, 1)}  # fmt: skip
         entry["val"]["mean"] = round(float(np.mean(list(entry["val"].values()))), 4)
         tuning.append(entry)
+        tuned_weights.append(model.weights)
         logger.info("[tune] %s epochs %s val ndcg@10 %s (%.0fs)", params, model.best_epoch,
                     entry["val"], entry["seconds"])  # fmt: skip
-    best = max(tuning, key=lambda e: e["val"]["mean"])
+    best_index = max(range(len(tuning)), key=lambda i: tuning[i]["val"]["mean"])
+    best = tuning[best_index]
     final_params = {k: v for k, v in best["params"].items() if k != "max_epochs"}
+
+    # The armor search width, chosen like the network: on validation builds, with the
+    # tuned network (trained on the training builds only).
+    tuned = BuildGenerator(tuned_weights[best_index], encoder.metadata(), catalog)
+    armor_search = choose_armor_beam(tuned, val_df, n=200 if quick else 1000)
+    logger.info("[armor beam] chosen %s: %s", armor_search["chosen"], armor_search["widths"])
 
     # ---------------------------------------------------------------- final ---
     final_encoder = SlotEncoder(catalog).fit(trainval_df)
@@ -121,9 +129,21 @@ def run(quick: bool = False) -> dict:
                     results[key]["full"]["mean"]["ndcg@10"],
                     results[key]["profile"]["mean"]["ndcg@10"])  # fmt: skip
 
-    # Whole builds generated from test profiles, compared with what the players wore.
-    generator = BuildGenerator(models["neural"].weights, final_encoder.metadata(), catalog)
-    generation = compare_with_real(generator, test_df, n=200 if quick else 1000, seed=0)
+    # Whole builds generated from test profiles, compared with what the players wore;
+    # the armor also one piece at a time (beam 1), as before the search.
+    n_generated = 200 if quick else 1000
+    generation = compare_with_real(
+        BuildGenerator(models["neural"].weights, final_encoder.metadata(), catalog,
+                       armor_beam=armor_search["chosen"]),
+        test_df, n=n_generated, seed=0,
+    )  # fmt: skip
+    one_at_a_time = compare_with_real(
+        BuildGenerator(models["neural"].weights, final_encoder.metadata(), catalog,
+                       armor_beam=1),
+        test_df, n=n_generated, seed=0,
+    )  # fmt: skip
+    armor_search["test"] = {"one_at_a_time": one_at_a_time["armor"]["generated"],
+                            "beam": generation["armor"]["generated"]}  # fmt: skip
     logger.info("[generation] %s", generation)
 
     report = {
@@ -140,18 +160,21 @@ def run(quick: bool = False) -> dict:
         "chosen": {"params": final_params, "epochs": best["epochs"]},
         "results": results,
         "generation": generation,
+        "armor_search": armor_search,
         "runtime_minutes": round((time.monotonic() - started) / 60, 1),
     }
     REPORTS_DIR.mkdir(exist_ok=True)
     suffix = "_quick" if quick else ""
-    (REPORTS_DIR / f"full_build_results{suffix}.json").write_text(json.dumps(report, indent=2))
-    (REPORTS_DIR / f"full_build_results{suffix}.md").write_text(results_markdown(report))
+    stem = REPORTS_DIR / f"full_build_results{suffix}"
+    stem.with_suffix(".json").write_text(json.dumps(report, indent=2), encoding="utf-8")
+    stem.with_suffix(".md").write_text(results_markdown(report), encoding="utf-8")
 
     out = ARTIFACTS_DIR if not quick else MODELS_DIR / "artifacts_quick"
     info = {
         "model": models["neural"].name,
         "params": final_params,
         "epochs": best["epochs"],
+        "armor_beam": armor_search["chosen"],
         "trained_at": report["created_at"],
         "test_metrics": {s: summary(results["neural"][s]) for s in SCENARIOS},
     }
@@ -198,7 +221,52 @@ def results_markdown(report: dict) -> str:
         f"Burden: median {real['median']:.0%} real vs {gen['median']:.0%} generated; "
         f"at most 70%: {real['at_most_70']:.0%} real vs {gen['at_most_70']:.0%} generated.",
     ]
+    if "armor_search" in report:
+        lines += [""] + armor_markdown(report["armor_search"], generation["armor"]["real"])
     return "\n".join(lines) + "\n"
+
+
+ARMOR_ROWS = {
+    "all_four": "All four pieces",
+    "one_set": "One complete set",
+    "distinct_chests": "Different chests",
+    "unlikely_piece": "A piece the network gives < 1%",
+    "player_piece": "Player's own piece",
+}
+
+
+def armor_markdown(search: dict, real: dict) -> list[str]:
+    """The armor search: widths compared on validation, then the test builds."""
+
+    def cell(key: str, value: float | None) -> str:
+        if value is None:
+            return "—"
+        return f"{value:,}" if key == "distinct_chests" else f"{value:.1%}"
+
+    widths = list(search["widths"])
+    lines = [
+        f"Armor search width, compared on {search['n']:,} validation builds (1 = one piece "
+        f"at a time); chosen: {search['chosen']} (most often the player's own piece):",
+        "",
+        "| | Real | " + " | ".join(f"Beam {w}" for w in widths) + " |",
+        "|---|---:|" + "---:|" * len(widths),
+    ]
+    for key, label in ARMOR_ROWS.items():
+        cells = [cell(key, search["widths"][w][key]) for w in widths]
+        lines.append(f"| {label} | {cell(key, search['real'].get(key))} | "
+                     + " | ".join(cells) + " |")  # fmt: skip
+    test = search["test"]
+    lines += [
+        "",
+        "Armor on the test builds, one piece at a time vs chosen as a set:",
+        "",
+        "| | Real | One at a time | As a set |",
+        "|---|---:|---:|---:|",
+    ]
+    for key, label in ARMOR_ROWS.items():
+        cells = [cell(key, real.get(key))] + [cell(key, test[m][key]) for m in test]
+        lines.append(f"| {label} | " + " | ".join(cells) + " |")
+    return lines
 
 
 def save_build_artifacts(out: Path, model: BuildCompleter, encoder: SlotEncoder,
