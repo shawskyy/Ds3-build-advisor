@@ -223,7 +223,7 @@ class BuildCompleter:
         dim: int = 64,
         hidden: int = 256,
         dropout: float = 0.2,
-        hide_prob: float = 0.5,
+        hide_prob: float | None = 0.5,
         profile_only_prob: float = 0.25,
         lr: float = 2e-3,
         weight_decay: float = 1e-4,
@@ -265,7 +265,12 @@ class BuildCompleter:
         output = self.offsets[family] + local
 
         profile_only = rng.random(len(rows)) < self.profile_only_prob
-        hidden = profile_only[row_of] | (rng.random(len(entry)) < self.hide_prob)
+        # hide_prob=None: a new hiding rate per build, uniform in [0, 1], so training sees
+        # every situation from "one item missing" to "almost nothing chosen yet".
+        rate = (
+            rng.random(len(rows)) if self.hide_prob is None else np.full(len(rows), self.hide_prob)
+        )
+        hidden = profile_only[row_of] | (rng.random(len(entry)) < rate[row_of])
 
         # Inputs: profile tokens + visible items, grouped by build for EmbeddingBag.
         block = data.profile[rows].tocsr()
