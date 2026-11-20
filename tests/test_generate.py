@@ -125,9 +125,9 @@ def test_armor_is_chosen_as_a_set(generator, monkeypatch):
     """
     network = generator._family_probabilities
 
-    def known_sets(token_lists, numeric, family, prefer=None):
+    def known_sets(token_lists, numeric, family):
         if family not in ("head", "body"):
-            return network(token_lists, numeric, family, prefer)
+            return network(token_lists, numeric, family)
         rows = []
         for tokens in token_lists:
             p = np.full(len(generator.candidates[family]) + 1, 1e-6)  # + END
@@ -205,8 +205,8 @@ def test_a_boss_pulls_armor_toward_protection_from_its_damage(generator, monkeyp
     Heavy Armor (fire 12 vs 2) and its helm; without a focus, nothing changes."""
     network = generator._family_probabilities
 
-    def fixed(token_lists, numeric, family, prefer=None):
-        p = network(token_lists, numeric, family, None)
+    def fixed(token_lists, numeric, family):
+        p = network(token_lists, numeric, family)
         if family in ("head", "body"):
             p = np.full_like(p, 1e-6)
             for row, tokens in enumerate(token_lists):
@@ -218,9 +218,6 @@ def test_a_boss_pulls_armor_toward_protection_from_its_damage(generator, monkeyp
                 for item, chance in chances.items():
                     p[row, generator.local[family][item]] = chance
             p /= p.sum(axis=1, keepdims=True)
-        if prefer is not None:  # the tilt, as in BuildGenerator._family_probabilities
-            items = p[:, :-1] * np.exp(prefer[1] * prefer[0])[None, :]
-            p[:, :-1] = items * p[:, :-1].sum(1, keepdims=True) / items.sum(1, keepdims=True)
         return p
 
     monkeypatch.setattr(generator, "_family_probabilities", fixed)
@@ -241,9 +238,37 @@ def test_the_boss_tilt_keeps_the_chance_of_an_empty_slot(generator):
     tokens = [generator.profile_index[t] for t in profile(STRONG)[0]
               if t in generator.profile_index] + list(generator.unknown.values())  # fmt: skip
     numeric = profile(STRONG)[1]
-    plain = generator._family_probabilities([tokens], numeric, "head")[0]
+    plain = generator._family_probabilities([tokens], numeric, "head")
     scores = generator.boss_scores("Old Demon King")["head"]
-    tilted = generator._family_probabilities([tokens], numeric, "head", (scores, 2.0))[0]
+    tilted = generator._tilt(plain, (scores, 2.0))[0]
+    plain = plain[0]
     assert tilted[-1] == pytest.approx(plain[-1]) and tilted.sum() == pytest.approx(1)
     best = int(np.argmax(scores))  # the helm with the most fire absorption gains
     assert tilted[best] > plain[best]
+
+
+def test_a_boss_never_empties_a_slot_that_would_be_filled():
+    """Regression: the tilt piled up on rings the rules forbid (Ring of Steel Protection+1
+    and +2 once +3 is worn), and "no more rings" won: three rings instead of four. Uses the
+    trained artifacts, where it happened."""
+    import json
+
+    from ds3_build_advisor.config import PROJECT_ROOT
+
+    artifacts = PROJECT_ROOT / "artifacts"
+    catalog = {p.stem: pd.read_parquet(p) for p in (artifacts / "catalog").glob("*.parquet")}
+    with np.load(artifacts / "build_model.npz") as w:
+        weights = {k: w[k] for k in w.files}
+    metadata = json.loads((artifacts / "build_metadata.json").read_text(encoding="utf-8"))
+    real = BuildGenerator(weights, metadata, catalog)
+    stats = {"vigor": 40, "attunement": 12, "endurance": 35, "vitality": 20, "strength": 15,
+             "dexterity": 40, "intelligence": 10, "faith": 8, "luck": 9}  # fmt: skip
+    row = {**stats, "starting_class": "Mercenary", "two_hand": False, "covenant": None,
+           "hollowing": 0, "level": sum(stats.values()) - 89, "tags": []}  # fmt: skip
+    tokens = [t for t in build_tokens(row) if is_profile_token(t)]
+    numeric = numeric_features(pd.DataFrame([row]))[0]
+    plain = real.complete(tokens, numeric, stats)
+    for boss in ("Yhorm the Giant", "Old Demon King", "Sister Friede"):
+        build = real.complete(tokens, numeric, stats, boss=boss, boss_focus=1.0)
+        for family in ("ring", "head", "body", "arms", "legs"):
+            assert len(items(build, family)) == len(items(plain, family)), (boss, family)

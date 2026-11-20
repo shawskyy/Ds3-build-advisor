@@ -116,13 +116,8 @@ class BuildGenerator:
     # ---------------------------------------------------------------- scoring ---
 
     def _family_probabilities(self, token_lists: list[list[int]], numeric: np.ndarray,
-                              family: str,
-                              prefer: Preference | None = None) -> np.ndarray:  # fmt: skip
-        """(len(token_lists), candidates + END): the family's softmax for each partial build.
-
-        ``prefer`` = (scores, focus) tilts the items toward high scores (a boss matchup),
-        p · exp(focus · score), keeping END's probability: the boss changes which item
-        fills a slot, not whether it is filled."""
+                              family: str) -> np.ndarray:  # fmt: skip
+        """(len(token_lists), candidates + END): the family's softmax for each partial build."""
         rows = np.repeat(np.arange(len(token_lists)), [len(t) for t in token_lists])
         cols = np.concatenate([np.asarray(t, dtype=np.int64) for t in token_lists])
         x = sparse.csr_matrix((np.ones(len(cols), np.float32), (rows, cols)),
@@ -132,27 +127,38 @@ class BuildGenerator:
         lo = self.offset[family]
         logits = logits[:, lo : lo + len(self.candidates[family]) + 1]
         probabilities = np.exp(logits - logits.max(axis=1, keepdims=True))
-        probabilities /= probabilities.sum(axis=1, keepdims=True)
-        if prefer is not None and prefer[1] != 0:
-            scores, focus = prefer
-            items = probabilities[:, :-1]
-            weighted = items * np.exp(focus * scores)[None, :]
-            weighted *= items.sum(axis=1, keepdims=True) / weighted.sum(axis=1, keepdims=True)
-            probabilities[:, :-1] = weighted
-        return probabilities
+        return probabilities / probabilities.sum(axis=1, keepdims=True)
 
-    def _ranked(self, family: str, probabilities: np.ndarray,
-                allowed: np.ndarray) -> tuple[list[int], bool]:  # fmt: skip
+    @staticmethod
+    def _tilt(probabilities: np.ndarray, prefer: Preference | None) -> np.ndarray:
+        """Items (not END) tilted toward high scores: p · exp(focus · score), rescaled to
+        the same total. ``prefer`` = (score per candidate, focus), from a boss matchup."""
+        if prefer is None or prefer[1] == 0:
+            return probabilities
+        scores, focus = prefer
+        tilted = probabilities.copy()
+        items = probabilities[:, :-1]
+        weighted = items * np.exp(focus * scores)[None, :]
+        tilted[:, :-1] = weighted * items.sum(1, keepdims=True) / weighted.sum(1, keepdims=True)
+        return tilted
+
+    def _ranked(self, family: str, probabilities: np.ndarray, allowed: np.ndarray,
+                untilted: np.ndarray | None = None) -> tuple[list[int], bool]:  # fmt: skip
         """The allowed candidates, likeliest first, and whether END (empty) wins.
 
         END competes with *all* the allowed items together. Compared with the best item
         alone, END would win whenever the rules rule out the likeliest items (heavy armor
         over the weight limit), even though the model is sure that the slot is used.
+        With a boss, items are ranked by the tilted probabilities but END is decided on
+        the ``untilted`` ones: the boss changes which item fills a slot, not whether.
+        Otherwise the tilt could pile up on items the rules forbid (a second Ring of
+        Steel Protection) and leave the slot empty.
         """
         n = len(self.candidates[family])
         order = [i for i in np.argsort(-probabilities, kind="stable") if allowed[i] and i < n]
-        p_items = float(probabilities[order].sum()) if order else 0.0
-        return order, bool(allowed[n] and (not order or probabilities[n] >= p_items))
+        base = probabilities if untilted is None else untilted
+        p_items = float(base[order].sum()) if order else 0.0
+        return order, bool(allowed[n] and (not order or base[n] >= p_items))
 
     def _alternatives(self, family: str, probabilities: np.ndarray, order: list[int],
                       best: int, k: int) -> list[tuple[int, float]]:  # fmt: skip
@@ -274,13 +280,13 @@ class BuildGenerator:
             limit_items = MAX_ITEMS.get(family, 1)
             chosen = list(locked.get(family, []))
             while len(chosen) < limit_items:
-                probabilities = self._family_probabilities([tokens], numeric, family,
-                                                           prefer.get(family))[0]  # fmt: skip
+                untilted = self._family_probabilities([tokens], numeric, family)
+                probabilities = self._tilt(untilted, prefer.get(family))[0]
                 allowed = self._allowed(family, loadout, stats, two_hand, limit, chosen)
                 if not allowed.any():
                     break
                 n = len(self.candidates[family])
-                order, end_wins = self._ranked(family, probabilities, allowed)
+                order, end_wins = self._ranked(family, probabilities, allowed, untilted[0])
                 best = n if end_wins else order[0]
                 alternatives = self._alternatives(family, probabilities, order, best,
                                                   n_alternatives)  # fmt: skip
@@ -325,13 +331,15 @@ class BuildGenerator:
         beams = [(0.0, list(tokens), dict(loadout.armor), [])]
         for family in families:
             n = len(self.candidates[family])
-            probabilities = self._family_probabilities([b[1] for b in beams], numeric, family,
-                                                       (prefer or {}).get(family))  # fmt: skip
+            untilted = self._family_probabilities([b[1] for b in beams], numeric, family)
+            probabilities = self._tilt(untilted, (prefer or {}).get(family))
             expanded = []
-            for (score, beam_tokens, armor, picks), p in zip(beams, probabilities, strict=True):
+            for (score, beam_tokens, armor, picks), p, base in zip(
+                beams, probabilities, untilted, strict=True
+            ):
                 state = Loadout(loadout.weapons, armor, loadout.rings, loadout.spells)
                 allowed = self._allowed(family, state, stats, False, limit, [])
-                order, end_wins = self._ranked(family, p, allowed)
+                order, end_wins = self._ranked(family, p, allowed, base)
                 for best in [n] if end_wins else order[: self.armor_beam]:
                     item = None if best == n else self.candidates[family][best]
                     next_tokens = [t for t in beam_tokens if t != self.unknown[family]]
