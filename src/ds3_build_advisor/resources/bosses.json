@@ -1,0 +1,1019 @@
+{
+ "source": "https://darksouls.fandom.com (one page per boss, linked in each record)",
+ "license": "CC BY-SA 3.0 (https://creativecommons.org/licenses/by-sa/3.0/)",
+ "defense_scale": "1 weak, 0 normal, -1 resistant, -2 immune (mean over the boss's parts)",
+ "bosses": [
+  {
+   "name": "Iudex Gundyr",
+   "page": "https://darksouls.fandom.com/wiki/Iudex_Gundyr",
+   "parts": [
+    "Iudex Gundyr"
+   ],
+   "deals": [
+    "physical"
+   ],
+   "deals_evidence": "halberd attacks; no elemental attack described",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": 0.0,
+    "dark": -1.0,
+    "bleed": -1.0,
+    "poison": -2.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "normal",
+    "dark": "resistant",
+    "bleed": "resistant",
+    "poison": "immune",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Vordt of the Boreal Valley",
+   "page": "https://darksouls.fandom.com/wiki/Vordt_of_the_Boreal_Valley",
+   "parts": [
+    "Vordt of the Boreal Valley"
+   ],
+   "deals": [
+    "physical",
+    "frost"
+   ],
+   "deals_evidence": "icy breath inflicts frost",
+   "defense": {
+    "standard": -1.0,
+    "strike": -1.0,
+    "slash": -1.0,
+    "thrust": -1.0,
+    "physical": -1.0,
+    "magic": 0.0,
+    "fire": 1.0,
+    "lightning": 0.0,
+    "dark": 1.0,
+    "bleed": -2.0,
+    "poison": -2.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "resistant",
+    "strike": "resistant",
+    "slash": "resistant",
+    "thrust": "resistant",
+    "physical": "resistant",
+    "magic": "normal",
+    "fire": "weak",
+    "lightning": "normal",
+    "dark": "weak",
+    "bleed": "immune",
+    "poison": "immune",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Curse-rotted Greatwood",
+   "page": "https://darksouls.fandom.com/wiki/Curse-rotted_Greatwood",
+   "parts": [
+    "Curse-rotted Greatwood"
+   ],
+   "deals": [
+    "physical"
+   ],
+   "deals_evidence": "no elemental attack described",
+   "defense": {
+    "standard": 1.0,
+    "strike": 1.0,
+    "slash": 1.0,
+    "thrust": 1.0,
+    "physical": 1.0,
+    "magic": 0.0,
+    "fire": 1.0,
+    "lightning": 0.0,
+    "dark": 0.0,
+    "bleed": -2.0,
+    "poison": -2.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "weak",
+    "strike": "weak",
+    "slash": "weak",
+    "thrust": "weak",
+    "physical": "weak",
+    "magic": "normal",
+    "fire": "weak",
+    "lightning": "normal",
+    "dark": "normal",
+    "bleed": "immune",
+    "poison": "immune",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Crystal Sage",
+   "page": "https://darksouls.fandom.com/wiki/Crystal_Sage",
+   "parts": [
+    "Crystal Sage"
+   ],
+   "deals": [
+    "magic"
+   ],
+   "deals_evidence": "casts soul arrows, crystal balls and other sorceries",
+   "defense": {
+    "standard": 1.0,
+    "strike": 1.0,
+    "slash": 1.0,
+    "thrust": 1.0,
+    "physical": 1.0,
+    "magic": -1.0,
+    "fire": 0.0,
+    "lightning": 1.0,
+    "dark": 0.0,
+    "bleed": 0.0,
+    "poison": 1.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "weak",
+    "strike": "weak",
+    "slash": "weak",
+    "thrust": "weak",
+    "physical": "weak",
+    "magic": "resistant",
+    "fire": "normal",
+    "lightning": "weak",
+    "dark": "normal",
+    "bleed": "normal",
+    "poison": "weak",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Deacons of the Deep",
+   "page": "https://darksouls.fandom.com/wiki/Deacons_of_the_Deep",
+   "parts": [
+    "Deacons of the Deep"
+   ],
+   "deals": [
+    "physical",
+    "dark",
+    "curse"
+   ],
+   "deals_evidence": "the Archdeacon adds dark attacks and a dark orb; a fog builds curse",
+   "defense": {
+    "standard": 1.0,
+    "strike": 1.0,
+    "slash": 1.0,
+    "thrust": 1.0,
+    "physical": 1.0,
+    "magic": -1.0,
+    "fire": 0.0,
+    "lightning": 0.0,
+    "dark": -1.0,
+    "bleed": -1.0,
+    "poison": -1.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "weak",
+    "strike": "weak",
+    "slash": "weak",
+    "thrust": "weak",
+    "physical": "weak",
+    "magic": "resistant",
+    "fire": "normal",
+    "lightning": "normal",
+    "dark": "resistant",
+    "bleed": "resistant",
+    "poison": "resistant",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Abyss Watchers",
+   "page": "https://darksouls.fandom.com/wiki/Abyss_Watchers",
+   "parts": [
+    "Abyss Watchers"
+   ],
+   "deals": [
+    "physical",
+    "fire"
+   ],
+   "deals_evidence": "the second phase sword ignites: fire damage",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": -1.0,
+    "lightning": 1.0,
+    "dark": -1.0,
+    "bleed": -1.0,
+    "poison": -2.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "resistant",
+    "lightning": "weak",
+    "dark": "resistant",
+    "bleed": "resistant",
+    "poison": "immune",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "High Lord Wolnir",
+   "page": "https://darksouls.fandom.com/wiki/High_Lord_Wolnir",
+   "parts": [
+    "High Lord Wolnir"
+   ],
+   "deals": [
+    "physical",
+    "dark"
+   ],
+   "deals_evidence": "his fog deals heavy dark damage",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": 0.0,
+    "dark": -1.0,
+    "bleed": -2.0,
+    "poison": -1.0,
+    "frost": 0.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "normal",
+    "dark": "resistant",
+    "bleed": "immune",
+    "poison": "resistant",
+    "frost": "normal"
+   }
+  },
+  {
+   "name": "Old Demon King",
+   "page": "https://darksouls.fandom.com/wiki/Old_Demon_King",
+   "parts": [
+    "Old Demon King"
+   ],
+   "deals": [
+    "physical",
+    "fire"
+   ],
+   "deals_evidence": "fire breath, flame waves, combustion; sets his melee attacks on fire",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": -1.0,
+    "lightning": 0.0,
+    "dark": 1.0,
+    "bleed": -2.0,
+    "poison": -1.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "resistant",
+    "lightning": "normal",
+    "dark": "weak",
+    "bleed": "immune",
+    "poison": "resistant",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Pontiff Sulyvahn",
+   "page": "https://darksouls.fandom.com/wiki/Pontiff_Sulyvahn",
+   "parts": [
+    "Pontiff Sulyvahn"
+   ],
+   "deals": [
+    "physical",
+    "fire",
+    "magic"
+   ],
+   "deals_evidence": "Profaned Flame greatsword; magic projectiles in the second phase",
+   "defense": {
+    "standard": 1.0,
+    "strike": 1.0,
+    "slash": 1.0,
+    "thrust": 1.0,
+    "physical": 1.0,
+    "magic": 0.0,
+    "fire": 1.0,
+    "lightning": 1.0,
+    "dark": 1.0,
+    "bleed": -1.0,
+    "poison": -1.0,
+    "frost": -1.0
+   },
+   "defense_labels": {
+    "standard": "weak",
+    "strike": "weak",
+    "slash": "weak",
+    "thrust": "weak",
+    "physical": "weak",
+    "magic": "normal",
+    "fire": "weak",
+    "lightning": "weak",
+    "dark": "weak",
+    "bleed": "resistant",
+    "poison": "resistant",
+    "frost": "resistant"
+   }
+  },
+  {
+   "name": "Aldrich, Devourer of Gods",
+   "page": "https://darksouls.fandom.com/wiki/Aldrich,_Devourer_of_Gods",
+   "parts": [
+    "Aldrich, Devourer of Gods"
+   ],
+   "deals": [
+    "physical",
+    "dark",
+    "fire"
+   ],
+   "deals_evidence": "purple projectiles deal dark damage; buffs his scythe with fire",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": -1.0,
+    "fire": 1.0,
+    "lightning": 1.0,
+    "dark": -1.0,
+    "bleed": -1.0,
+    "poison": -2.0,
+    "frost": -1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "resistant",
+    "fire": "weak",
+    "lightning": "weak",
+    "dark": "resistant",
+    "bleed": "resistant",
+    "poison": "immune",
+    "frost": "resistant"
+   }
+  },
+  {
+   "name": "Yhorm the Giant",
+   "page": "https://darksouls.fandom.com/wiki/Yhorm_the_Giant",
+   "parts": [
+    "Yhorm the Giant"
+   ],
+   "deals": [
+    "physical"
+   ],
+   "deals_evidence": "no elemental attack described",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": -1.0,
+    "thrust": -1.0,
+    "physical": -0.5,
+    "magic": 0.0,
+    "fire": -2.0,
+    "lightning": 1.0,
+    "dark": 0.0,
+    "bleed": -2.0,
+    "poison": -2.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "resistant",
+    "thrust": "resistant",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "immune",
+    "lightning": "weak",
+    "dark": "normal",
+    "bleed": "immune",
+    "poison": "immune",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Dancer of the Boreal Valley",
+   "page": "https://darksouls.fandom.com/wiki/Dancer_of_the_Boreal_Valley",
+   "parts": [
+    "Dancer of the Boreal Valley"
+   ],
+   "deals": [
+    "physical",
+    "fire",
+    "magic"
+   ],
+   "deals_evidence": "fire sword (the wiki suggests fire protection); a second blade deals magic damage",
+   "defense": {
+    "standard": 0.0,
+    "strike": 1.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.25,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": 1.0,
+    "dark": 1.0,
+    "bleed": 0.0,
+    "poison": -2.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "weak",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "weak",
+    "dark": "weak",
+    "bleed": "normal",
+    "poison": "immune",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Oceiros, the Consumed King",
+   "page": "https://darksouls.fandom.com/wiki/Oceiros,_the_Consumed_King",
+   "parts": [
+    "Oceiros, the Consumed King"
+   ],
+   "deals": [
+    "physical",
+    "curse"
+   ],
+   "deals_evidence": "crystal breath and fountains build curse",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": -1.0,
+    "fire": 0.0,
+    "lightning": 1.0,
+    "dark": 0.0,
+    "bleed": -1.0,
+    "poison": -2.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "resistant",
+    "fire": "normal",
+    "lightning": "weak",
+    "dark": "normal",
+    "bleed": "resistant",
+    "poison": "immune",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Champion Gundyr",
+   "page": "https://darksouls.fandom.com/wiki/Champion_Gundyr",
+   "parts": [
+    "Champion Gundyr"
+   ],
+   "deals": [
+    "physical"
+   ],
+   "deals_evidence": "no elemental attack described",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": 1.0,
+    "dark": -1.0,
+    "bleed": -1.0,
+    "poison": -1.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "weak",
+    "dark": "resistant",
+    "bleed": "resistant",
+    "poison": "resistant",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Dragonslayer Armour",
+   "page": "https://darksouls.fandom.com/wiki/Dragonslayer_Armour",
+   "parts": [
+    "Dragonslayer Armour"
+   ],
+   "deals": [
+    "physical",
+    "lightning"
+   ],
+   "deals_evidence": "greataxe infused with lightning; lightning-buffed shield",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": -1.0,
+    "thrust": 0.0,
+    "physical": -0.25,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": -1.0,
+    "dark": -1.0,
+    "bleed": -2.0,
+    "poison": -2.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "resistant",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "resistant",
+    "dark": "resistant",
+    "bleed": "immune",
+    "poison": "immune",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Ancient Wyvern",
+   "page": "https://darksouls.fandom.com/wiki/Ancient_Wyvern",
+   "parts": [
+    "Ancient Wyvern"
+   ],
+   "deals": [
+    "physical",
+    "fire"
+   ],
+   "deals_evidence": "flame breath",
+   "defense": {
+    "standard": -1.0,
+    "strike": -1.0,
+    "slash": -1.0,
+    "thrust": 1.0,
+    "physical": -1.0,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": 1.0,
+    "dark": 0.0,
+    "bleed": -1.0,
+    "poison": -1.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "resistant",
+    "strike": "resistant",
+    "slash": "resistant",
+    "thrust": "weak",
+    "physical": "resistant",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "weak",
+    "dark": "normal",
+    "bleed": "resistant",
+    "poison": "resistant",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "The Nameless King",
+   "page": "https://darksouls.fandom.com/wiki/The_Nameless_King",
+   "parts": [
+    "The Nameless King"
+   ],
+   "deals": [
+    "physical",
+    "lightning",
+    "fire"
+   ],
+   "deals_evidence": "lightning swordspear and bolts; his mount breathes fire",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": 1.0,
+    "lightning": -1.0,
+    "dark": 1.0,
+    "bleed": -1.0,
+    "poison": -2.0,
+    "frost": -1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "weak",
+    "lightning": "resistant",
+    "dark": "weak",
+    "bleed": "resistant",
+    "poison": "immune",
+    "frost": "resistant"
+   }
+  },
+  {
+   "name": "Lorian and Lothric (Twin Princes)",
+   "page": "https://darksouls.fandom.com/wiki/Lorian,_Elder_Prince_and_Lothric,_Younger_Prince",
+   "parts": [
+    "Lorian, Elder Prince",
+    "Lothric, Younger Prince"
+   ],
+   "deals": [
+    "physical",
+    "fire",
+    "magic"
+   ],
+   "deals_evidence": "Lorian's attacks split physical and fire; Lothric's magic",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.5,
+    "thrust": 0.5,
+    "physical": 0.25,
+    "magic": 0.5,
+    "fire": 0.0,
+    "lightning": 0.5,
+    "dark": -1.0,
+    "bleed": 0.0,
+    "poison": -2.0,
+    "frost": 0.5
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "weak",
+    "thrust": "weak",
+    "physical": "normal",
+    "magic": "weak",
+    "fire": "normal",
+    "lightning": "weak",
+    "dark": "resistant",
+    "bleed": "normal",
+    "poison": "immune",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Soul of Cinder",
+   "page": "https://darksouls.fandom.com/wiki/Soul_of_Cinder",
+   "parts": [
+    "Soul of Cinder"
+   ],
+   "deals": [
+    "physical",
+    "magic",
+    "fire",
+    "lightning"
+   ],
+   "deals_evidence": "sorcery, pyromancy and miracle stances; sunlight spears; fire blasts",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 1.0,
+    "fire": -1.0,
+    "lightning": 1.0,
+    "dark": 1.0,
+    "bleed": -1.0,
+    "poison": -2.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "weak",
+    "fire": "resistant",
+    "lightning": "weak",
+    "dark": "weak",
+    "bleed": "resistant",
+    "poison": "immune",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Champion's Gravetender",
+   "page": "https://darksouls.fandom.com/wiki/Champion's_Gravetender_and_Gravetender_Greatwolf",
+   "parts": [
+    "Champion's Gravetender",
+    "Gravetender Greatwolf"
+   ],
+   "deals": [
+    "physical",
+    "magic",
+    "frost"
+   ],
+   "deals_evidence": "casts Snap Freeze and soul sorceries; the wolf breathes frost",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": 0.5,
+    "lightning": 1.0,
+    "dark": 0.0,
+    "bleed": 1.0,
+    "poison": -0.5,
+    "frost": -1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "weak",
+    "lightning": "weak",
+    "dark": "normal",
+    "bleed": "weak",
+    "poison": "normal",
+    "frost": "resistant"
+   }
+  },
+  {
+   "name": "Sister Friede",
+   "page": "https://darksouls.fandom.com/wiki/Sister_Friede",
+   "parts": [
+    "Sister Friede"
+   ],
+   "deals": [
+    "physical",
+    "magic",
+    "frost",
+    "fire"
+   ],
+   "deals_evidence": "magic scythe, frostbite attacks; Ariandel's fire and the blackflame",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 0.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": 1.0,
+    "dark": 1.0,
+    "bleed": 1.0,
+    "poison": -1.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "weak",
+    "dark": "weak",
+    "bleed": "weak",
+    "poison": "resistant",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Demon Prince",
+   "page": "https://darksouls.fandom.com/wiki/Demon_Prince",
+   "parts": [
+    "Demon in Pain",
+    "Demon from Below",
+    "Demon Prince"
+   ],
+   "deals": [
+    "physical",
+    "fire",
+    "poison"
+   ],
+   "deals_evidence": "fire orbs and fiery slams; toxic breath",
+   "defense": {
+    "standard": 0.0,
+    "strike": -0.333,
+    "slash": 0.667,
+    "thrust": -0.333,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": -0.667,
+    "lightning": 0.0,
+    "dark": 0.667,
+    "bleed": 1.0,
+    "poison": -2.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "weak",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "resistant",
+    "lightning": "normal",
+    "dark": "weak",
+    "bleed": "weak",
+    "poison": "immune",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Halflight, Spear of the Church",
+   "page": "https://darksouls.fandom.com/wiki/Spear_of_the_Church",
+   "parts": [
+    "Halflight, Spear of the Church"
+   ],
+   "deals": [
+    "physical",
+    "dark"
+   ],
+   "deals_evidence": "dark shockwaves",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 1.0,
+    "thrust": 0.0,
+    "physical": 0.25,
+    "magic": 0.0,
+    "fire": 1.0,
+    "lightning": 0.0,
+    "dark": 1.0,
+    "bleed": -1.0,
+    "poison": -1.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "weak",
+    "thrust": "normal",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "weak",
+    "lightning": "normal",
+    "dark": "weak",
+    "bleed": "resistant",
+    "poison": "resistant",
+    "frost": "weak"
+   }
+  },
+  {
+   "name": "Darkeater Midir",
+   "page": "https://darksouls.fandom.com/wiki/Darkeater_Midir",
+   "parts": [
+    "Darkeater Midir"
+   ],
+   "deals": [
+    "physical",
+    "fire",
+    "dark"
+   ],
+   "deals_evidence": "fire breath; dark beam and abyssal flame",
+   "defense": {
+    "standard": 0.0,
+    "strike": 0.0,
+    "slash": 0.0,
+    "thrust": 1.0,
+    "physical": 0.25,
+    "magic": -1.0,
+    "fire": -1.0,
+    "lightning": 1.0,
+    "dark": -1.0,
+    "bleed": -2.0,
+    "poison": -2.0,
+    "frost": -2.0
+   },
+   "defense_labels": {
+    "standard": "normal",
+    "strike": "normal",
+    "slash": "normal",
+    "thrust": "weak",
+    "physical": "normal",
+    "magic": "resistant",
+    "fire": "resistant",
+    "lightning": "weak",
+    "dark": "resistant",
+    "bleed": "immune",
+    "poison": "immune",
+    "frost": "immune"
+   }
+  },
+  {
+   "name": "Slave Knight Gael",
+   "page": "https://darksouls.fandom.com/wiki/Slave_Knight_Gael",
+   "parts": [
+    "Slave Knight Gael"
+   ],
+   "deals": [
+    "physical",
+    "lightning"
+   ],
+   "deals_evidence": "lightning strikes in the third phase",
+   "defense": {
+    "standard": -1.0,
+    "strike": 1.0,
+    "slash": -1.0,
+    "thrust": 1.0,
+    "physical": 0.0,
+    "magic": 0.0,
+    "fire": 0.0,
+    "lightning": 0.0,
+    "dark": -1.0,
+    "bleed": -1.0,
+    "poison": 1.0,
+    "frost": 1.0
+   },
+   "defense_labels": {
+    "standard": "resistant",
+    "strike": "weak",
+    "slash": "resistant",
+    "thrust": "weak",
+    "physical": "normal",
+    "magic": "normal",
+    "fire": "normal",
+    "lightning": "normal",
+    "dark": "resistant",
+    "bleed": "resistant",
+    "poison": "weak",
+    "frost": "weak"
+   }
+  }
+ ]
+}
