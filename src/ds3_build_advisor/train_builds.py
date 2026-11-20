@@ -180,16 +180,7 @@ def save_build_artifacts(out: Path, model: BuildCompleter, encoder: SlotEncoder,
     """The full-build network and its vocabulary, next to the main-weapon artifacts."""
     out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out / "build_model.npz", **model.weights)
-    vocab = encoder.vocab
-    profile = sorted(encoder.profile_vocabulary, key=encoder.profile_vocabulary.get)
-    metadata = {
-        **info,
-        "profile_vocabulary": profile,
-        "families": {
-            f.name: {"offset": vocab.offset[f.name], "candidates": vocab.candidates[f.name]}
-            for f in FAMILIES
-        },  # fmt: skip
-    }
+    metadata = {**info, **encoder.metadata()}
     (out / "build_metadata.json").write_text(json.dumps(metadata, indent=1), encoding="utf-8")
     catalog_out = out / "catalog"
     catalog_out.mkdir(exist_ok=True)

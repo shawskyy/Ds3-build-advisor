@@ -138,6 +138,17 @@ class SlotEncoder:
     def n_profile(self) -> int:
         return len(self.profile_vocabulary)
 
+    def metadata(self) -> dict:
+        """What serving needs to rebuild the inputs and read the outputs (JSON-ready)."""
+        vocab = self.vocab
+        return {
+            "profile_vocabulary": sorted(self.profile_vocabulary, key=self.profile_vocabulary.get),
+            "families": {
+                f.name: {"offset": vocab.offset[f.name], "candidates": vocab.candidates[f.name]}
+                for f in FAMILIES
+            },
+        }
+
     @property
     def n_inputs(self) -> int:
         """Input tokens: profile tokens first, then one per (family, item) output."""
