@@ -23,11 +23,12 @@ import re
 import time
 from collections.abc import Callable
 from pathlib import Path
-
-import httpx
+from typing import TYPE_CHECKING
 
 from ds3_build_advisor.config import RAW_DATA_DIR
-from ds3_build_advisor.data.api import USER_AGENT
+
+if TYPE_CHECKING:  # httpx is only needed to fetch the pages, not to serve the table
+    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -164,6 +165,10 @@ def fetch_wikitext(
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, str]:
     """The wikitext of each page, from the cache or from the wiki (one request at a time)."""
+    import httpx
+
+    from ds3_build_advisor.data.api import USER_AGENT
+
     out_dir.mkdir(parents=True, exist_ok=True)
     texts, fetched = {}, 0
     with httpx.Client(headers={"User-Agent": USER_AGENT}, timeout=30.0,
