@@ -446,11 +446,15 @@ equip load, burden and attunement slots used, and the boss's summary.
 
 **Demo** ([`app/streamlit_app.py`](app/streamlit_app.py), Streamlit): pick a class,
 set the stats and style; optionally lock armor, rings, spells and other weapons you
-already use. Three tabs: the top main weapons with their infusions; a complete build
-(weapons, armor, rings and spells, all chosen by the model unless locked, with the
-model's main weapon or one you pick, an adjustable weight limit, and an optional boss
-to prepare for); and the weapon
-explorer, which compares any weapon's neighbours by stats and by usage.
+already use. Four tabs: the top main weapons with their requirements and infusions; a
+complete build shown as an equipment screen (weapons, armor, rings and spells, all
+chosen by the model unless locked, with the model's main weapon or one you pick, an
+adjustable weight limit, equip load and attunement gauges, and an optional boss to
+prepare for); the weapon explorer, which compares any weapon's neighbours by stats and
+by usage; and notes on the models. The look is inspired by the game's menus without
+using any game art: a theme in [`.streamlit/config.toml`](.streamlit/config.toml)
+(Cinzel and EB Garamond from Google Fonts) and original HTML components and line icons
+in [`app/components.py`](app/components.py).
 
 ```bash
 uv run streamlit run app/streamlit_app.py
@@ -505,7 +509,7 @@ uv run python -m ds3_build_advisor.train --quick   # writes models/artifacts_qui
 ```
 
 ```bash
-uv run pytest           # 152 tests
+uv run pytest           # 154 tests
 uv run ruff check .     # lint
 ```
 
@@ -553,11 +557,11 @@ src/ds3_build_advisor/
 ├── train_builds.py      full build: tuning, final fit, test evaluation, export
 ├── serving.py           validation + recommendations from the exported arrays
 └── api.py               FastAPI app
-app/streamlit_app.py     demo
+app/streamlit_app.py     demo (look: app/components.py, .streamlit/config.toml)
 artifacts/               trained models served by the API and the demo (1.7 MB)
 notebooks/               exploration and results, executed
 reports/                 results tables and figures
-tests/                   152 tests on synthetic data
+tests/                   154 tests on synthetic data
 ```
 
 ## Data and privacy
