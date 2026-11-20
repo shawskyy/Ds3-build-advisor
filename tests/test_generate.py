@@ -1,3 +1,4 @@
+import numpy as np
 import pandas as pd
 import pytest
 from synthetic import FULL_CATALOG, make_full_builds
@@ -106,6 +107,46 @@ def test_generated_builds_look_like_real_ones(generator):
     assert families["legs"]["filled_generated"] == 1.0 > families["legs"]["filled_real"]
     assert abs(families["spell"]["items_generated"] - families["spell"]["items_real"]) < 0.1
     assert report["burden_generated"]["at_most_70"] == 1.0
+
+
+def test_armor_is_chosen_as_a_set(generator, monkeypatch):
+    """Regression: chosen one piece at a time, the likeliest chest used up the weight budget
+    and the head got an odd piece that no one wears with it. Chosen together, the pieces
+    form the set that fits.
+
+    The armor probabilities are fixed here, so that the test checks the search itself: 60%
+    of the players wear Heavy Armor, always with the Heavy Helm; 40% the Robe, always with
+    the Hood. At 40% burden the Heavy Armor fits next to the hammer, the heavy set does not.
+    """
+    network = generator._family_probabilities
+
+    def known_sets(token_lists, numeric, family):
+        if family not in ("head", "body"):
+            return network(token_lists, numeric, family)
+        rows = []
+        for tokens in token_lists:
+            p = np.full(len(generator.candidates[family]) + 1, 1e-6)  # + END
+            if family == "body":
+                chances = {22: 0.6, 23: 0.4}
+            else:
+                heavy = generator._token("body", 22) in tokens
+                chances = {20: 0.99, 21: 0.01} if heavy else {20: 0.01, 21: 0.99}
+            for item, chance in chances.items():
+                p[generator.local[family][item]] = chance
+            rows.append(p / p.sum())
+        return np.array(rows)
+
+    monkeypatch.setattr(generator, "_family_probabilities", known_sets)
+    tokens, numeric = profile(STRONG)
+
+    def armor(beam: int) -> tuple[list[int], list[int]]:
+        monkeypatch.setattr("ds3_build_advisor.generate.ARMOR_BEAM", beam)
+        build = generator.complete(tokens, numeric, stats=STRONG, limit=0.40)
+        assert items(build, "right1") == [1] and build.burden <= 0.40 + 1e-9
+        return items(build, "body"), items(build, "head")
+
+    assert armor(1) == ([22], [21])  # one at a time: Heavy Armor with a Hood (1%)
+    assert armor(4) == ([23], [21])  # together: the Robe and its Hood
 
 
 def test_casters_still_get_spells_when_some_leave_their_list_blank():

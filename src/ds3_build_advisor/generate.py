@@ -3,7 +3,9 @@
 Order: weapons (main weapon first), rings, spells, then armor. Armor comes last so
 that it uses the weight budget that is left, including the extra equip load of a ring
 such as Havel's. At each step the network sees everything chosen so far (and any item
-the user locked), and the best candidate *that the rules allow* is taken:
+the user locked), and the best candidate *that the rules allow* is taken. The four armor
+pieces are chosen together instead (a small beam search, see `_choose_armor`), because
+they share one weight budget. The rules:
 
 * weapons: the build's stats meet the requirements (`features.effective_strength`;
   only the main weapon uses the build's two-handing);
@@ -43,6 +45,9 @@ from ds3_build_advisor.slots import FAMILIES
 HANDS = ("right1", "left1", "right2", "left2")
 ARMOR = ("body", "head", "arms", "legs")  # heaviest piece first
 MAX_ITEMS = {"ring": 4, "spell": 10}
+ARMOR_BEAM = 4  # partial armor sets kept (chosen on validation builds, see notebook 05)
+
+ArmorPick = tuple[str, int | None, float, list[tuple[int, float]]]  # family, item, p, alternatives
 
 
 @dataclass
@@ -89,14 +94,37 @@ class BuildGenerator:
 
     # ---------------------------------------------------------------- scoring ---
 
-    def _family_logits(self, tokens: list[int], numeric: np.ndarray, family: str) -> np.ndarray:
-        x = sparse.csr_matrix(
-            (np.ones(len(tokens), np.float32), ([0] * len(tokens), tokens)),
-            shape=(1, self.n_inputs),
-        )
-        logits = numpy_forward(self.weights, x, numeric[None, :], output="item")[0]
+    def _family_probabilities(self, token_lists: list[list[int]], numeric: np.ndarray,
+                              family: str) -> np.ndarray:  # fmt: skip
+        """(len(token_lists), candidates + END): the family's softmax for each partial build."""
+        rows = np.repeat(np.arange(len(token_lists)), [len(t) for t in token_lists])
+        cols = np.concatenate([np.asarray(t, dtype=np.int64) for t in token_lists])
+        x = sparse.csr_matrix((np.ones(len(cols), np.float32), (rows, cols)),
+                              shape=(len(token_lists), self.n_inputs))  # fmt: skip
+        numeric = np.repeat(numeric[None, :], len(token_lists), axis=0)
+        logits = numpy_forward(self.weights, x, numeric, output="item")
         lo = self.offset[family]
-        return logits[lo : lo + len(self.candidates[family]) + 1]  # candidates + END
+        logits = logits[:, lo : lo + len(self.candidates[family]) + 1]
+        probabilities = np.exp(logits - logits.max(axis=1, keepdims=True))
+        return probabilities / probabilities.sum(axis=1, keepdims=True)
+
+    def _ranked(self, family: str, probabilities: np.ndarray,
+                allowed: np.ndarray) -> tuple[list[int], bool]:  # fmt: skip
+        """The allowed candidates, likeliest first, and whether END (empty) wins.
+
+        END competes with *all* the allowed items together. Compared with the best item
+        alone, END would win whenever the rules rule out the likeliest items (heavy armor
+        over the weight limit), even though the model is sure that the slot is used.
+        """
+        n = len(self.candidates[family])
+        order = [i for i in np.argsort(-probabilities, kind="stable") if allowed[i] and i < n]
+        p_items = float(probabilities[order].sum()) if order else 0.0
+        return order, bool(allowed[n] and (not order or probabilities[n] >= p_items))
+
+    def _alternatives(self, family: str, probabilities: np.ndarray, order: list[int],
+                      best: int, k: int) -> list[tuple[int, float]]:  # fmt: skip
+        return [(self.candidates[family][i], round(float(probabilities[i]), 4))
+                for i in order if i != best][:k]  # fmt: skip
 
     def _token(self, family: str, item: int) -> int | None:
         j = self.local[family].get(item)
@@ -201,27 +229,20 @@ class BuildGenerator:
             if family in locked and family not in MAX_ITEMS:
                 decide(family)
 
-        for family in (*HANDS, "ring", "spell", *ARMOR):
+        # Weapons, rings and spells: one item at a time, the best one the rules allow.
+        for family in (*HANDS, "ring", "spell"):
             limit_items = MAX_ITEMS.get(family, 1)
             chosen = list(locked.get(family, []))
             while len(chosen) < limit_items:
-                logits = self._family_logits(tokens, numeric, family)
-                probabilities = np.exp(logits - logits.max())
-                probabilities /= probabilities.sum()
+                probabilities = self._family_probabilities([tokens], numeric, family)[0]
                 allowed = self._allowed(family, loadout, stats, two_hand, limit, chosen)
                 if not allowed.any():
                     break
                 n = len(self.candidates[family])
-                order = [i for i in np.argsort(-probabilities) if allowed[i] and i < n]
-                # Fill the slot or not: END against *all* the allowed items together.
-                # Compared with the best item alone, END would win whenever the rules rule
-                # out the likeliest items (heavy armor over the weight limit), even though
-                # the model is sure that the slot is used.
-                p_items = float(probabilities[order].sum()) if order else 0.0
-                end_wins = allowed[n] and (not order or probabilities[n] >= p_items)
+                order, end_wins = self._ranked(family, probabilities, allowed)
                 best = n if end_wins else order[0]
-                alternatives = [(self.candidates[family][i], round(float(probabilities[i]), 4))
-                                for i in order if i != best][:n_alternatives]  # fmt: skip
+                alternatives = self._alternatives(family, probabilities, order, best,
+                                                  n_alternatives)  # fmt: skip
                 if best == n:  # END
                     if family not in MAX_ITEMS:
                         take(family, None, float(probabilities[best]), False, alternatives)
@@ -231,12 +252,60 @@ class BuildGenerator:
                 chosen.append(item)
             decide(family)
 
+        # Armor: the pieces the user did not lock, chosen together as a set.
+        free = [f for f in ARMOR if f not in locked]
+        for family, item, probability, alternatives in self._choose_armor(
+            free, tokens, numeric, loadout, stats, limit, n_alternatives
+        ):
+            take(family, item, probability, False, alternatives)
+            decide(family)
+
         effects = self.rules.active_effects(loadout)
         load = equip_load(stats["vitality"], effects)
         weight = self.rules.weight(loadout)
         total_slots = attunement_slots(stats["attunement"], effects)
         used = total_slots - self.rules.free_attunement_slots(loadout, stats["attunement"])
         return CompletedBuild(choices, loadout, weight, load, weight / load, total_slots, used)
+
+    def _choose_armor(self, families: list[str], tokens: list[int], numeric: np.ndarray,
+                      loadout: Loadout, stats: dict, limit: float,
+                      n_alternatives: int) -> list[ArmorPick]:  # fmt: skip
+        """The armor pieces, chosen together by a beam search over the four slots.
+
+        The four pieces share one weight budget. Chosen one at a time, the likeliest chest
+        can use up the budget and leave only odd, unlikely pieces (or nothing) for the
+        other slots: Havel's Armor with a Loincloth. The beam keeps the `ARMOR_BEAM` best
+        partial sets, scored by the sum of the log probabilities of their pieces (each
+        given the pieces before it), and returns the best complete set. Every partial set
+        stays under the weight limit, and END is decided per slot as in the greedy loop.
+        Returns (family, item or None, probability, alternatives) in slot order.
+        """
+        # A beam: (score, input tokens, armor so far, choices so far).
+        beams = [(0.0, list(tokens), dict(loadout.armor), [])]
+        for family in families:
+            n = len(self.candidates[family])
+            probabilities = self._family_probabilities([b[1] for b in beams], numeric, family)
+            expanded = []
+            for (score, beam_tokens, armor, picks), p in zip(beams, probabilities, strict=True):
+                state = Loadout(loadout.weapons, armor, loadout.rings, loadout.spells)
+                allowed = self._allowed(family, state, stats, False, limit, [])
+                order, end_wins = self._ranked(family, p, allowed)
+                for best in [n] if end_wins else order[:ARMOR_BEAM]:
+                    item = None if best == n else self.candidates[family][best]
+                    next_tokens = [t for t in beam_tokens if t != self.unknown[family]]
+                    next_armor = dict(armor)
+                    if item is not None:
+                        token = self._token(family, item)
+                        if token is not None:
+                            next_tokens.append(token)
+                        next_armor[family] = item
+                    pick = (family, item, float(p[best]),
+                            self._alternatives(family, p, order, best, n_alternatives))  # fmt: skip
+                    expanded.append((score + float(np.log(max(p[best], 1e-12))), next_tokens,
+                                     next_armor, [*picks, pick]))  # fmt: skip
+            expanded.sort(key=lambda beam: -beam[0])  # stable: ties keep the likelier piece
+            beams = expanded[:ARMOR_BEAM]
+        return beams[0][3]
 
 
 # ------------------------------------------------------------------ evaluation ---
