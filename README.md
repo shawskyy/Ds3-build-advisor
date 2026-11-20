@@ -458,7 +458,8 @@ Google Fonts) and HTML components in [`app/components.py`](app/components.py). I
 are shown with their in-game pictures, *linked* from the Dark Souls Wiki on Fandom
 ([`data/images.py`](src/ds3_build_advisor/data/images.py)): the repository stores only
 the links (821 of the 824 catalog items have one), and the viewer's browser loads the
-pictures from the wiki.
+pictures from the wiki. The header sits on Dark Souls III key art (the knight in
+embers), linked the same way and faded into the page.
 
 ```bash
 uv run streamlit run app/streamlit_app.py
@@ -514,7 +515,7 @@ uv run python -m ds3_build_advisor.train --quick   # writes models/artifacts_qui
 ```
 
 ```bash
-uv run pytest           # 161 tests
+uv run pytest           # 162 tests
 uv run ruff check .     # lint
 ```
 
@@ -567,7 +568,7 @@ app/streamlit_app.py     demo (look: app/components.py, .streamlit/config.toml)
 artifacts/               trained models served by the API and the demo (1.7 MB)
 notebooks/               exploration and results, executed
 reports/                 results tables and figures
-tests/                   161 tests on synthetic data
+tests/                   162 tests on synthetic data
 ```
 
 ## Data and privacy
@@ -618,7 +619,8 @@ tests/                   161 tests on synthetic data
 Code released under the [MIT License](LICENSE). The boss table
 (`src/ds3_build_advisor/resources/bosses.json`) is derived from the
 [Dark Souls Wiki on Fandom](https://darksouls.fandom.com/) and shared under
-[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Item pictures are
-FromSoftware's game art, shown from the wiki and not distributed here. Dark Souls III
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Item pictures and the
+background art are FromSoftware's game art, shown from the wiki and not distributed
+here. Dark Souls III
 is a trademark of FromSoftware / Bandai Namco; this project is not affiliated with them
 or with MugenMonkey.
