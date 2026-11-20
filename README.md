@@ -273,9 +273,29 @@ like the item catalog:
   weapons (twinblades, claws) never do.
 
 [`generate.py`](src/ds3_build_advisor/generate.py) fills weapons, rings, spells, then
-armor, which uses the weight budget that is left. At each step it takes the network's
-best item among those the rules allow; leaving a slot empty competes with all of them
-together. Items the user locks are kept, and every later choice takes them into account.
+armor, which uses the weight budget that is left. For weapons, rings and spells it takes
+the network's best item among those the rules allow; leaving a slot empty competes with
+all of them together. Items the user locks are kept, and every later choice takes them
+into account.
+
+**The armor is chosen as a set.** The four pieces share one weight budget: chosen one at
+a time, the likeliest chest could use it up and leave odd pieces for the rest (a base
+Warrior got Havel's Armor with a Loincloth the network gives 0%; a Mercenary got no
+leggings at all). A beam search keeps the 8 best partial sets, scored by the sum of the
+log probabilities of their pieces, and returns the best complete set. The width was
+chosen on validation builds: exact matches with the player's own pieces cannot separate
+widths 1, 4 and 8 (within one standard error), and 8 has the fewest odd pieces. On the
+test builds:
+
+| Armor (1,000 test profiles) | Real builds | One piece at a time | **As a set** |
+|---|---:|---:|---:|
+| All four pieces | 86.1% | 91.7% | **99.2%** |
+| One complete set | 27.9% | 35.3% | **77.3%** |
+| A piece the network gives < 1% | | 27.8% | **5.6%** |
+| Player's own piece | | 7.9% | **8.4%** |
+
+Players mix sets far more than the generator does: the search returns the single most
+likely outfit, while a real outfit is one of many likely ones.
 
 **Results** on the same 21,346 test builds. In each build, one item of a slot is hidden
 and ranked among that slot's candidates, with the rest of the build visible or with the
@@ -312,9 +332,9 @@ builds with the slot filled; rings and spells: items per build):
 | | Main | Right 2 | Left 1 | Left 2 | Head | Chest | Hands | Legs | Rings | Spells |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | Real builds | 100.0% | 45.0% | 89.2% | 53.0% | 88.0% | 89.5% | 89.3% | 89.9% | 3.80 | 1.63 |
-| Generated | 100.0% | 31.8% | 99.6% | 47.2% | 99.5% | 99.6% | 98.6% | 91.7% | 4.00 | 1.68 |
+| Generated | 100.0% | 31.8% | 99.6% | 47.2% | 99.6% | 99.6% | 99.4% | 99.2% | 4.00 | 1.68 |
 
-The median burden is 66% for generated builds and 68% for real ones. Generation takes
+The median burden is 62% for generated builds and 68% for real ones. Generation takes
 the most likely choice at every step, so slots that most players fill are always
 filled, and slots that most leave empty are filled less often.
 
@@ -363,16 +383,17 @@ curl -X POST http://127.0.0.1:8000/recommend -H "Content-Type: application/json"
 ```
 
 `POST /build` takes the same `build`, plus optional `weapons` to keep in given hands
-(`{"right1": "Claymore"}`) and a `burden_limit` (default 0.70); the build's armor, rings
-and spells are kept. It returns every slot with its item, the model's probability, the
+(`{"right1": "Claymore"}`) and a `burden_limit` (default 0.70). Any armor, rings and
+spells in the build are kept; the model chooses the rest. It returns every slot with its item, the model's probability, the
 next best allowed alternatives and, for the main weapon, infusions; plus the weight,
 equip load, burden and attunement slots used.
 
 **Demo** ([`app/streamlit_app.py`](app/streamlit_app.py), Streamlit): pick a class,
-set the stats and style, optionally add armor, rings, spells and other weapons. Three
-tabs: the top main weapons with their infusions; a complete build (with the model's
-main weapon or one you pick, and an adjustable weight limit); and the weapon explorer,
-which compares any weapon's neighbours by stats and by usage.
+set the stats and style; optionally lock armor, rings, spells and other weapons you
+already use. Three tabs: the top main weapons with their infusions; a complete build
+(weapons, armor, rings and spells, all chosen by the model unless locked, with the
+model's main weapon or one you pick, and an adjustable weight limit); and the weapon
+explorer, which compares any weapon's neighbours by stats and by usage.
 
 ```bash
 uv run streamlit run app/streamlit_app.py
@@ -423,7 +444,7 @@ uv run python -m ds3_build_advisor.train --quick   # writes models/artifacts_qui
 ```
 
 ```bash
-uv run pytest           # 116 tests
+uv run pytest           # 119 tests
 uv run ruff check .     # lint
 ```
 
@@ -470,7 +491,7 @@ app/streamlit_app.py     demo
 artifacts/               trained models served by the API and the demo (1.7 MB)
 notebooks/               exploration and results, executed
 reports/                 results tables and figures
-tests/                   116 tests on synthetic data
+tests/                   119 tests on synthetic data
 ```
 
 ## Data and privacy
@@ -496,10 +517,11 @@ tests/                   116 tests on synthetic data
 * **Style tags are sparse** (23% of builds) and keyword-based. A text model on titles
   could extract more, but titles sometimes name the weapon (the exact name appears in
   1.9% of them), which would have to be masked first so as not to leak the answer.
-* **Generation is greedy**: each step takes the most likely allowed choice. Builds are
-  coherent but not diverse: a slot that most players fill is always filled, and the
-  same profile always gets the same build. Sampling or a beam search would give
-  alternatives.
+* **Generation returns the most likely build**: weapons, rings and spells take the most
+  likely allowed choice at each step, and the armor the most likely set. Builds are
+  coherent but not diverse: a slot that most players fill is always filled, the armor
+  is a complete set far more often than players wear one, and the same profile always
+  gets the same build. Sampling would give alternatives.
 * **Not every rule is enforced**: spells are not tied to the matching catalyst (the
   network learns that sorcerers carry staffs), and only the main weapon gets infusion
   suggestions.
