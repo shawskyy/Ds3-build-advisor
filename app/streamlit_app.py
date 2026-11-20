@@ -213,14 +213,27 @@ with explorer_tab:
                 st.info("Not enough builds use this weapon to learn its usage profile.")
 
 meta = advisor.metadata
-with st.expander("About the model"):
+with st.expander("About the models"):
     full, prof = meta["test_metrics"]["full"], meta["test_metrics"]["profile"]
-    st.markdown(
-        f"**{meta['model']}**, trained on {meta['data']['n_train'] + meta['data']['n_val']:,} "
-        f"builds and tested on the {meta['data']['n_test']:,} most recent ones.\n\n"
+    text = (
+        f"**Main weapon: {meta['model']}**, trained on "
+        f"{meta['data']['n_train'] + meta['data']['n_val']:,} builds and tested on the "
+        f"{meta['data']['n_test']:,} most recent ones.\n\n"
         f"- Full build known: the real main weapon is in the top 10 for "
         f"**{full['recall@10']:.0%}** of test builds.\n"
         f"- Only class, stats and style known (like here without equipment): "
         f"**{prof['recall@10']:.0%}**.\n\n"
-        "Data: public builds from the MugenMonkey planner; author names are never stored."
+    )
+    build_metrics = getattr(advisor, "build_metadata", {}).get("test_metrics", {})
+    if "full" in build_metrics:
+        text += (
+            "**Full build: a second network**, tested on the same builds by hiding one item "
+            "of a slot and checking whether it comes back in the top 10 for that slot: "
+            f"**{build_metrics['full']['mean']['recall@10']:.0%}** on average over the "
+            "slots with the rest of the build known, "
+            f"**{build_metrics['profile']['mean']['recall@10']:.0%}** from the profile only."
+            "\n\n"
+        )
+    st.markdown(
+        text + "Data: public builds from the MugenMonkey planner; author names are never stored."
     )
