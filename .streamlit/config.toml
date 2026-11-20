@@ -1,0 +1,26 @@
+# Theme of the demo: soot, bone and a little gold, like the game's menus.
+# Fonts come from Google Fonts (Cinzel and EB Garamond, both under the SIL Open Font
+# License); the viewer's browser loads them, nothing is stored in the repository.
+
+[theme]
+base = "dark"
+primaryColor = "#d9823f"
+backgroundColor = "#0b0a08"
+secondaryBackgroundColor = "#181510"
+textColor = "#ddd5c3"
+linkColor = "#c4a66c"
+borderColor = "#2f2a22"
+showWidgetBorder = true
+baseRadius = "2px"
+baseFontSize = 17
+font = "EB Garamond:https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,500;1,400&display=swap, Georgia, serif"
+headingFont = "Cinzel:https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600&display=swap, Georgia, serif"
+dataframeHeaderBackgroundColor = "#13110e"
+
+[theme.sidebar]
+backgroundColor = "#100e0b"
+secondaryBackgroundColor = "#1b1813"
+borderColor = "#2f2a22"
+
+[client]
+toolbarMode = "minimal"
