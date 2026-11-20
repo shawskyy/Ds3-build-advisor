@@ -442,7 +442,8 @@ curl -X POST http://127.0.0.1:8000/recommend -H "Content-Type: application/json"
 a `boss_focus` (default 1). Any armor, rings and spells in the build are kept; the model
 chooses the rest. It returns every slot with its item, the model's probability, the
 next best allowed alternatives and, for the main weapon, infusions; plus the weight,
-equip load, burden and attunement slots used, and the boss's summary.
+equip load, burden and attunement slots used, and the boss's summary. Weapons and build
+items also carry an `image` link to their picture on the wiki (see below).
 
 **Demo** ([`app/streamlit_app.py`](app/streamlit_app.py), Streamlit): pick a class,
 set the stats and style; optionally lock armor, rings, spells and other weapons you
@@ -451,10 +452,13 @@ complete build shown as an equipment screen (weapons, armor, rings and spells, a
 chosen by the model unless locked, with the model's main weapon or one you pick, an
 adjustable weight limit, equip load and attunement gauges, and an optional boss to
 prepare for); the weapon explorer, which compares any weapon's neighbours by stats and
-by usage; and notes on the models. The look is inspired by the game's menus without
-using any game art: a theme in [`.streamlit/config.toml`](.streamlit/config.toml)
-(Cinzel and EB Garamond from Google Fonts) and original HTML components and line icons
-in [`app/components.py`](app/components.py).
+by usage; and notes on the models. The look is inspired by the game's menus: a theme
+in [`.streamlit/config.toml`](.streamlit/config.toml) (Cinzel and EB Garamond from
+Google Fonts) and HTML components in [`app/components.py`](app/components.py). Items
+are shown with their in-game pictures, *linked* from the Dark Souls Wiki on Fandom
+([`data/images.py`](src/ds3_build_advisor/data/images.py)): the repository stores only
+the links (821 of the 824 catalog items have one), and the viewer's browser loads the
+pictures from the wiki.
 
 ```bash
 uv run streamlit run app/streamlit_app.py
@@ -491,6 +495,7 @@ uv run python -m ds3_build_advisor.train               # tune, fit, evaluate, ex
 uv run python -m ds3_build_advisor.embeddings          # weapon neighbours and maps (seconds)
 uv run python -m ds3_build_advisor.train_builds        # full-build model (~30 min)
 uv run python -m ds3_build_advisor.data.bosses         # boss table (25 wiki pages, ~1 min)
+uv run python -m ds3_build_advisor.data.images         # links to item pictures (~1 min)
 uv run python -m ds3_build_advisor.boss_evaluation     # boss checks and focus curve (~5 min)
 ```
 
@@ -509,7 +514,7 @@ uv run python -m ds3_build_advisor.train --quick   # writes models/artifacts_qui
 ```
 
 ```bash
-uv run pytest           # 154 tests
+uv run pytest           # 161 tests
 uv run ruff check .     # lint
 ```
 
@@ -539,8 +544,9 @@ src/ds3_build_advisor/
 │   ├── collect.py       resumable crawl with retries
 │   ├── sample.py        small exploration sample
 │   ├── storage.py       atomic page files
-│   └── bosses.py        boss table from the Dark Souls Wiki; builds that name a boss
-├── resources/bosses.json  the boss table (CC BY-SA 3.0)
+│   ├── bosses.py        boss table from the Dark Souls Wiki; builds that name a boss
+│   └── images.py        links to item pictures on the Dark Souls Wiki
+├── resources/           the boss table (CC BY-SA 3.0) and the picture links
 ├── dataset.py           cleaning, targets, style tags, time split
 ├── features.py          tokens, numeric features, weapon requirements, encoder
 ├── evaluation.py        Recall@k, NDCG@k, MRR, coverage, bootstrap intervals
@@ -561,7 +567,7 @@ app/streamlit_app.py     demo (look: app/components.py, .streamlit/config.toml)
 artifacts/               trained models served by the API and the demo (1.7 MB)
 notebooks/               exploration and results, executed
 reports/                 results tables and figures
-tests/                   154 tests on synthetic data
+tests/                   161 tests on synthetic data
 ```
 
 ## Data and privacy
@@ -575,6 +581,9 @@ tests/                   154 tests on synthetic data
 * **Boss data**: 27 pages of the Dark Souls Wiki on Fandom, read through its API (which
   its `robots.txt` allows) with a pause between requests. Only the resulting table is
   committed, credited and under the wiki's CC BY-SA 3.0 license.
+* **Item pictures**: the game's own icons, which belong to FromSoftware. They are not
+  copied into this repository: it holds only links to the wiki's image server (gathered
+  through the same API, about 30 requests), and the demo credits the source.
 * **No redistribution**: the collected builds stay local (`data/` is git-ignored).
   This repository contains the code to collect them, aggregate statistics, and the
   trained model, which holds learned weights and the item catalog (game data: names,
@@ -609,6 +618,7 @@ tests/                   154 tests on synthetic data
 Code released under the [MIT License](LICENSE). The boss table
 (`src/ds3_build_advisor/resources/bosses.json`) is derived from the
 [Dark Souls Wiki on Fandom](https://darksouls.fandom.com/) and shared under
-[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Dark Souls III is a trademark of
-FromSoftware / Bandai Namco; this project is not affiliated with them or with
-MugenMonkey.
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Item pictures are
+FromSoftware's game art, shown from the wiki and not distributed here. Dark Souls III
+is a trademark of FromSoftware / Bandai Namco; this project is not affiliated with them
+or with MugenMonkey.
