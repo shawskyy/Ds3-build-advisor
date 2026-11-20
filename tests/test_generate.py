@@ -167,9 +167,12 @@ def test_armor_summary():
 def test_the_armor_beam_is_chosen_on_held_out_builds(generator):
     held_out = make_full_builds(300, seed=9)
     search = choose_armor_beam(generator, held_out, widths=(1, 4), n=60)
-    assert search["chosen"] in (1, 4) and set(search["widths"]) == {"1", "4"}
+    assert set(search["widths"]) == {"1", "4"} and search["chosen"] in search["tied"]
     assert set(search["widths"]["4"]) == {"all_four", "one_set", "distinct_chests",
-                                          "unlikely_piece", "player_piece"}  # fmt: skip
+                                          "unlikely_piece", "player_piece", "pieces"}  # fmt: skip
+    # Among the widths tied on the player's own pieces, the fewest odd pieces wins.
+    odd = {w: search["widths"][str(w)]["unlikely_piece"] for w in search["tied"]}
+    assert odd[search["chosen"]] == min(odd.values())
     assert generator.armor_beam == 4  # the generator's own width is left as it was
     # Training stores the chosen width with the model; the generator reads it back.
     encoder = SlotEncoder(FULL_CATALOG, min_count=1).fit(make_full_builds(3000))  # as above

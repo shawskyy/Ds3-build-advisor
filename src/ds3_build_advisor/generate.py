@@ -387,12 +387,14 @@ def compare_with_real(generator: BuildGenerator, frame: pd.DataFrame, n: int = 1
             "at_most_70": round(float((values <= 0.7).mean()), 3),
         }
     armor_hits = sum(hits.get(f, 0) for f in ARMOR)
+    pieces = sum(totals.get(f, 0) for f in ARMOR)  # generated pieces where the player has one
     report["armor"] = {
         "real": armor_summary(real_armor, generator.armor_set),
         "generated": {
             **armor_summary(gen_armor, generator.armor_set),
             "unlikely_piece": round(unlikely / len(rows), 3),
-            "player_piece": round(armor_hits / max(sum(totals.get(f, 0) for f in ARMOR), 1), 3),
+            "player_piece": round(armor_hits / max(pieces, 1), 4),
+            "pieces": pieces,
         },
     }
     return report
@@ -416,8 +418,10 @@ def choose_armor_beam(generator: BuildGenerator, frame: pd.DataFrame,
                       seed: int = 0) -> dict:  # fmt: skip
     """Compare armor beam widths on builds the model did not train on (validation).
 
-    The chosen width is the one whose armor is most often the players' own (ties: the
-    smaller width). Also reported per width: odd pieces, complete sets, variety.
+    Accuracy first: how often the generated piece is the player's own. Widths within one
+    standard error of the best share are tied (exact matches among hundreds of pieces
+    are rare and noisy), and among them the one with the fewest odd pieces (< 1% for the
+    network) wins, which is what the search is for. Also reported: complete sets, variety.
     """
     previous, per_width = generator.armor_beam, {}
     try:
@@ -427,6 +431,11 @@ def choose_armor_beam(generator: BuildGenerator, frame: pd.DataFrame,
             per_width[width] = report["armor"]["generated"]
     finally:
         generator.armor_beam = previous
-    chosen = max(widths, key=lambda w: (per_width[w]["player_piece"], -w))
+    share = {w: per_width[w]["player_piece"] for w in widths}
+    best = max(widths, key=lambda w: share[w])
+    se = float(np.sqrt(share[best] * (1 - share[best]) / max(per_width[best]["pieces"], 1)))
+    tied = [w for w in widths if share[w] >= share[best] - se]
+    chosen = min(tied, key=lambda w: (per_width[w]["unlikely_piece"], w))
     return {"n": report["n"], "real": report["armor"]["real"],
-            "widths": {str(w): per_width[w] for w in widths}, "chosen": chosen}  # fmt: skip
+            "widths": {str(w): per_width[w] for w in widths},
+            "standard_error": round(se, 4), "tied": tied, "chosen": chosen}  # fmt: skip

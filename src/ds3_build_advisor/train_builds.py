@@ -244,9 +244,12 @@ def armor_markdown(search: dict, real: dict) -> list[str]:
         return f"{value:,}" if key == "distinct_chests" else f"{value:.1%}"
 
     widths = list(search["widths"])
+    tied = ", ".join(str(w) for w in search["tied"])
     lines = [
         f"Armor search width, compared on {search['n']:,} validation builds (1 = one piece "
-        f"at a time); chosen: {search['chosen']} (most often the player's own piece):",
+        f"at a time). Within one standard error ({search['standard_error']:.1%}) of the best "
+        f"share of player's own pieces: {tied}; of these, the fewest odd pieces: "
+        f"**{search['chosen']}**.",
         "",
         "| | Real | " + " | ".join(f"Beam {w}" for w in widths) + " |",
         "|---|---:|" + "---:|" * len(widths),
