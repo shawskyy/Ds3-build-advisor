@@ -66,8 +66,8 @@ class NeuralRecommender(Recommender):
         lr: float = 2e-3,
         weight_decay: float = 1e-4,
         batch_size: int = 1024,
-        max_epochs: int = 40,
-        patience: int = 4,
+        max_epochs: int = 300,  # an upper bound only: early stopping ends training
+        patience: int = 10,  # validation NDCG is noisy from one epoch to the next
         epochs: int | None = None,
         valid: Encoded | None = None,
         seed: int = 0,

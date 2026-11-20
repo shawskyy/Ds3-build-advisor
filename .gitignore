@@ -33,5 +33,6 @@ Thumbs.db
 .vscode/
 .idea/
 
-# --- Smoke-test outputs (train --quick on the sample) ---
+# --- Local run outputs (quick smoke-test reports, training logs) ---
 reports/*_quick*
+reports/*.log

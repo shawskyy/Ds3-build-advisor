@@ -107,3 +107,21 @@ def test_infusion_model_beats_its_baselines(builds, weapons):
     assert result["model_top1"] > result["weapon_mode_top1"] + 0.05
     proba = model.predict_proba(test, test["target_weapon_id"].to_numpy())
     np.testing.assert_allclose(proba.sum(axis=1), 1.0)
+
+
+def test_infusion_weights_apply_to_raw_inputs(builds, weapons):
+    """The model is fitted on standardized inputs; the exported weights must not need them."""
+    from sklearn.linear_model import LogisticRegression
+
+    from ds3_build_advisor.data.catalog import INFUSIONS
+
+    train = builds[builds["target_infusion"].notna()]
+    model = InfusionModel().fit(train, weapons)
+    x = model._features(train, train["target_weapon_id"].to_numpy())
+    mean, std = x.mean(axis=0), x.std(axis=0)
+    std[std == 0] = 1.0
+    reference = LogisticRegression(max_iter=2000).fit((x - mean) / std, train["target_infusion"])
+    expected = reference.predict_proba((x - mean) / std)
+    columns = [INFUSIONS.index(name) for name in reference.classes_]
+    proba = model.predict_proba(train, train["target_weapon_id"].to_numpy())
+    np.testing.assert_allclose(proba[:, columns], expected, atol=1e-9)

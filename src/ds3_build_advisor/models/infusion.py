@@ -9,8 +9,8 @@ regression whose inputs are:
   (log frequencies, smoothed towards the global frequencies). This lets the model
   know, for instance, that a weapon with poor base scaling is rarely refined.
 
-Two baselines show what the model adds: always "normal" (the most common choice),
-and the most common infusion for the weapon.
+Two baselines show what the model adds: always "normal" (never infuse the weapon),
+and the most common infusion for the weapon in the training builds.
 
 The fitted model is a few NumPy arrays (`export`), so serving needs no scikit-learn.
 """
@@ -61,14 +61,23 @@ class InfusionModel:
         self.type_list = sorted(weapons.loc[weapons["infusable"], "weapon_type"].unique())
         self.prior, self.default_prior = infusion_prior(train)
         x = self._features(train, train["target_weapon_id"].to_numpy())
+        # The inputs have very different scales (stats in [0, 1], log frequencies down to
+        # about -9), which makes the solver crawl. Fit on standardized inputs...
+        mean, std = x.mean(axis=0), x.std(axis=0)
+        std[std == 0] = 1.0
         model = LogisticRegression(C=self.c, max_iter=2000)
-        model.fit(x, train["target_infusion"])
+        model.fit((x - mean) / std, train["target_infusion"])
+        # ...then fold the scaling into the weights, so they apply to raw inputs:
+        # w . (x - mean) / std + b  ==  (w / std) . x + (b - (w / std) . mean)
+        raw_coef = model.coef_ / std
+        raw_intercept = model.intercept_ - raw_coef @ mean
         # Re-order the coefficients to the fixed INFUSIONS order (absent classes: -inf).
         coef = np.zeros((len(INFUSIONS), x.shape[1]))
         intercept = np.full(len(INFUSIONS), -1e9)
         for row, name in enumerate(model.classes_):
-            coef[INFUSIONS.index(name)] = model.coef_[row]
-            intercept[INFUSIONS.index(name)] = model.intercept_[row]
+            coef[INFUSIONS.index(name)] = raw_coef[row]
+            intercept[INFUSIONS.index(name)] = raw_intercept[row]
+        self.n_iter = int(model.n_iter_.max())
         self.coef, self.intercept = coef, intercept
         return self
 

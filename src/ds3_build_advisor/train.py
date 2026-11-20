@@ -90,7 +90,14 @@ def model_specs(quick: bool) -> list[ModelSpec]:
         ModelSpec(
             "lightgbm",
             lambda valid=None, **p: LightGBMModel(valid=valid, **p),
-            [{"n_rounds": 20 if quick else 400}],
+            # n_rounds is an upper bound: early stopping on the validation set picks it.
+            [{"n_rounds": 20}]
+            if quick
+            else [
+                {"learning_rate": 0.1, "num_leaves": 31, "n_rounds": 1000},
+                {"learning_rate": 0.05, "num_leaves": 31, "n_rounds": 1000},
+                {"learning_rate": 0.1, "num_leaves": 63, "n_rounds": 1000},
+            ],
             uses_valid=True,
         ),
         ModelSpec(

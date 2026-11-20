@@ -1,0 +1,59 @@
+{
+  "n_weapons": 222,
+  "neighbor_overlap@10": 0.3756756756756757,
+  "neighbor_overlap@10_random": 0.04524886877828054,
+  "spearman_similarity": 0.4524295277034243,
+  "same_type@10_stats": 0.2472972972972973,
+  "same_type@10_usage": 0.2801801801801802,
+  "min_uses": 30,
+  "usage_twins_far_in_stats": [
+    {
+      "weapon": "Handmaid's Dagger",
+      "closest_by_usage": "Rose of Ariandel",
+      "usage_similarity": 0.381,
+      "stats_similarity": -0.129
+    },
+    {
+      "weapon": "Gargoyle Flame Spear",
+      "closest_by_usage": "Astora Greatsword",
+      "usage_similarity": 0.489,
+      "stats_similarity": -0.104
+    },
+    {
+      "weapon": "Storm Ruler",
+      "closest_by_usage": "Storm Curved Sword",
+      "usage_similarity": 0.361,
+      "stats_similarity": -0.094
+    },
+    {
+      "weapon": "Drakeblood Greatsword",
+      "closest_by_usage": "Zweihander",
+      "usage_similarity": 0.416,
+      "stats_similarity": -0.077
+    },
+    {
+      "weapon": "Zweihander",
+      "closest_by_usage": "Drakeblood Greatsword",
+      "usage_similarity": 0.416,
+      "stats_similarity": -0.077
+    },
+    {
+      "weapon": "Dragonslayer's Axe",
+      "closest_by_usage": "Pike",
+      "usage_similarity": 0.403,
+      "stats_similarity": -0.049
+    },
+    {
+      "weapon": "Dancer's Enchanted Swords",
+      "closest_by_usage": "Ricard's Rapier",
+      "usage_similarity": 0.399,
+      "stats_similarity": -0.018
+    },
+    {
+      "weapon": "Scholar's Candlestick",
+      "closest_by_usage": "Sage's Crystal Staff",
+      "usage_similarity": 0.586,
+      "stats_similarity": -0.017
+    }
+  ]
+}
