@@ -2,11 +2,12 @@
 
 [![CI](https://github.com/shawskyy/Ds3-build-advisor/actions/workflows/ci.yml/badge.svg)](https://github.com/shawskyy/Ds3-build-advisor/actions/workflows/ci.yml)
 
-A recommender system that suggests the main weapon (and its infusion) for a
-*Dark Souls III* character, from its starting class, stats, play style and, optionally,
-the rest of its equipment. It is built on **213,456 real player builds** collected
-from the public MugenMonkey build planner, and evaluated on builds made *after* the
-training data, with ranking metrics and confidence intervals.
+A recommender system for *Dark Souls III* characters: from a starting class, stats,
+play style and, optionally, some equipment, it suggests the main weapon and its
+infusion, and completes the whole build (weapons, armor, rings, spells) within the
+game's rules. It is built on **213,456 real player builds** collected from the public
+MugenMonkey build planner, and evaluated on builds made *after* the training data, with
+ranking metrics and confidence intervals.
 
 **Results on the newest 10% of builds** (21,346 builds made after every training
 example):
@@ -19,7 +20,10 @@ example):
 * the infusion the player chose is the first suggestion **62.8%** of the time (top 3:
   88.5%);
 * weapon vectors learned from usage agree only partly with in-game stats: a weapon's
-  10 nearest neighbours overlap by 38% between the two spaces.
+  10 nearest neighbours overlap by 38% between the two spaces;
+* a second network completes the whole build (weapons, armor, rings, spells) within the
+  game's rules. It beats co-occurrence on every slot (mean NDCG@10 0.578 vs 0.510), and
+  the builds it generates fill their slots like real ones.
 
 ![Model comparison](reports/figures/model_comparison.png)
 
@@ -30,11 +34,12 @@ example):
 3. [Models](#models)
 4. [Results](#results)
 5. [Weapon embeddings: similar by stats vs similar by usage](#weapon-embeddings-similar-by-stats-vs-similar-by-usage)
-6. [Serving: API, demo, Docker](#serving-api-demo-docker)
-7. [Reproduce everything](#reproduce-everything)
-8. [Project structure](#project-structure)
-9. [Data and privacy](#data-and-privacy)
-10. [Limitations and next steps](#limitations-and-next-steps)
+6. [Full builds: every slot, under the game's rules](#full-builds-every-slot-under-the-games-rules)
+7. [Serving: API, demo, Docker](#serving-api-demo-docker)
+8. [Reproduce everything](#reproduce-everything)
+9. [Project structure](#project-structure)
+10. [Data and privacy](#data-and-privacy)
+11. [Limitations and next steps](#limitations-and-next-steps)
 
 ## The task
 
@@ -138,7 +143,7 @@ and [`reports/results.json`](reports/results.json).
 | Model | Recall@10 | NDCG@10 | MRR | Recall@1 | Coverage@10 |
 |---|---|---|---|---|---:|
 | Popularity | 0.245 [0.239, 0.250] | 0.131 [0.127, 0.134] | 0.119 | 0.045 | 0.04 |
-| Popularity + requirements | 0.440 [0.434, 0.446] | 0.238 [0.234, 0.242] | 0.199 | 0.092 | 0.37 |
+| Popularity + requirements | 0.440 [0.434, 0.447] | 0.238 [0.234, 0.242] | 0.199 | 0.092 | 0.38 |
 | Co-occurrence | 0.637 [0.630, 0.643] | 0.436 [0.430, 0.441] | 0.388 | 0.269 | 1.00 |
 | Matrix factorization (ALS) | 0.599 [0.593, 0.605] | 0.404 [0.399, 0.409] | 0.357 | 0.241 | 0.80 |
 | Logistic regression | 0.738 [0.733, 0.744] | 0.536 [0.531, 0.541] | 0.484 | 0.360 | 0.97 |
@@ -150,7 +155,7 @@ and [`reports/results.json`](reports/results.json).
 | Model | Recall@10 | NDCG@10 | MRR | Recall@1 | Coverage@10 |
 |---|---|---|---|---|---:|
 | Popularity | 0.245 [0.239, 0.250] | 0.131 [0.127, 0.134] | 0.119 | 0.045 | 0.04 |
-| Popularity + requirements | 0.440 [0.434, 0.446] | 0.238 [0.234, 0.242] | 0.199 | 0.092 | 0.37 |
+| Popularity + requirements | 0.440 [0.434, 0.447] | 0.238 [0.234, 0.242] | 0.199 | 0.092 | 0.38 |
 | Co-occurrence | 0.575 [0.569, 0.582] | 0.365 [0.360, 0.370] | 0.317 | 0.196 | 0.88 |
 | Matrix factorization (ALS) | 0.505 [0.499, 0.511] | 0.322 [0.317, 0.327] | 0.282 | 0.174 | 0.73 |
 | Logistic regression | 0.602 [0.596, 0.609] | 0.384 [0.379, 0.389] | 0.333 | 0.211 | 0.91 |
@@ -166,7 +171,7 @@ and [`reports/results.json`](reports/results.json).
   regression; the confidence intervals do not overlap. Co-occurrence and ALS, which see
   stats only as ranges, are well behind.
 * **The models do not just recommend the meta.** On builds whose main weapon is *not*
-  one of the 20 most used, popularity + requirements finds it in the top 10 for 13.8% of
+  one of the 20 most used, popularity + requirements finds it in the top 10 for 13.9% of
   builds, LightGBM for 69.9% (91.8% for the top 20). With the full build, every model
   except ALS (80%) and the popularity baselines puts at least 97% of the 223 weapons in
   some build's top 10.
@@ -175,7 +180,7 @@ and [`reports/results.json`](reports/results.json).
   to LightGBM (0.016 instead of 0.026) but does not close it.
 * **Hardest cases**: light weapons that most builds can wield (daggers, piercing
   swords: 61–64% Recall@10 for the served model) against 85% for ultra greatswords,
-  which only 40% of test builds can wield.
+  which only 39% of test builds can wield.
 
 **Which model is served, and why.** The API and the demo use the neural network, which
 is 0.026 NDCG@10 behind LightGBM on full builds and 0.016 from the profile alone. It
@@ -234,10 +239,101 @@ dexterity weapons on the other, staffs together.
 The usage space holds what a stats calculator cannot know: which weapons players treat
 as alternatives. The demo shows both neighbour lists for any weapon.
 
+## Full builds: every slot, under the game's rules
+
+The second model completes a whole build: four hand slots, four armor pieces, up to
+four rings and up to ten spells ([`slots.py`](src/ds3_build_advisor/slots.py)). Any
+slot can stay empty, and rings and spells end with "no more" (END).
+
+**Model** ([`models/completion.py`](src/ds3_build_advisor/models/completion.py)). The
+same architecture as the main-weapon network, with one output per (slot, item). It is
+trained the way it is used: at every epoch, a random part of every build is hidden, and
+the network must predict a missing item of each undecided slot (or END) from the
+profile and the visible items. Two details make the generated builds realistic; both
+were found by comparing generated builds with real ones, and both have regression
+tests:
+
+* **"Not decided yet" tokens.** Without them, an armor slot that is simply not chosen
+  yet looked like a deliberately empty one, and generated builds came out naked.
+* **Calibrated ring and spell sets.** Training goes through the same intermediate states
+  as generation (0, 1, 2... items already chosen), each counting once per build.
+  Otherwise "no spell chosen yet" looked like "this caster uses no spells".
+
+**Rules** ([`rules.py`](src/ds3_build_advisor/rules.py)), read from the planner's code
+like the item catalog:
+
+* **Equip load:** vitality + 40, multiplied by ring effects (Havel's Ring, Ring of
+  Favor). Burden is the total weight (armor, rings, weapons) over that load.
+* **Burden limit:** 70% by default, the default of the planner's armor optimizer.
+  Players aim for it too: the median real build sits at 68%.
+* **Attunement slots:** they depend on attunement and rings, and each spell uses its own
+  number of slots.
+* **Rings:** one ring per name (no Havel's Ring with Havel's Ring+1).
+* **Strength:** two-handing gives the 1.5 strength bonus; bows always get it, paired
+  weapons (twinblades, claws) never do.
+
+[`generate.py`](src/ds3_build_advisor/generate.py) fills weapons, rings, spells, then
+armor, which uses the weight budget that is left. At each step it takes the network's
+best item among those the rules allow; leaving a slot empty competes with all of them
+together. Items the user locks are kept, and every later choice takes them into account.
+
+**Results** on the same 21,346 test builds. In each build, one item of a slot is hidden
+and ranked among that slot's candidates, with the rest of the build visible or with the
+profile only (NDCG@10; per-slot confidence intervals in
+[notebook 05](notebooks/05_full_builds.ipynb), none of which overlap between the network
+and co-occurrence):
+
+| Slot | Builds | Popularity | Co-occurrence | **Network** | Co-occurrence | **Network** |
+|---|---:|---:|---:|---:|---:|---:|
+| | | *rest of build* | *rest of build* | *rest of build* | *profile only* | *profile only* |
+| Main weapon (right 1) | 21,346 | 0.131 | 0.439 | **0.523** | 0.367 | **0.444** |
+| Right hand 2 | 10,000 | 0.246 | 0.325 | **0.389** | 0.283 | **0.334** |
+| Left hand 1 | 19,183 | 0.292 | 0.445 | **0.515** | 0.371 | **0.410** |
+| Left hand 2 | 11,240 | 0.300 | 0.400 | **0.476** | 0.379 | **0.417** |
+| Head | 18,571 | 0.144 | 0.572 | **0.602** | 0.248 | **0.278** |
+| Chest | 19,103 | 0.144 | 0.632 | **0.687** | 0.226 | **0.257** |
+| Hands | 18,885 | 0.163 | 0.608 | **0.659** | 0.219 | **0.244** |
+| Legs | 19,128 | 0.188 | 0.637 | **0.691** | 0.235 | **0.264** |
+| Rings | 20,560 | 0.435 | 0.532 | **0.661** | 0.462 | **0.546** |
+| Spells | 12,625 | 0.228 | 0.512 | **0.577** | 0.423 | **0.484** |
+| **Mean** | | 0.227 | 0.510 | **0.578** | 0.321 | **0.368** |
+
+* **Armor:** once the other pieces are known, armor is the easiest to complete, since
+  players wear sets. From the profile alone it is the hardest: many sets suit the same
+  stats.
+* **Rings and spells** are well predicted even from the profile: stats and style decide
+  them.
+* **The main weapon:** from the profile alone, the full-build network matches the
+  dedicated main-weapon network (0.444 vs 0.440).
+
+**Whole generated builds vs real ones** (1,000 test profiles; single slots: share of
+builds with the slot filled; rings and spells: items per build):
+
+| | Main | Right 2 | Left 1 | Left 2 | Head | Chest | Hands | Legs | Rings | Spells |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Real builds | 100.0% | 45.0% | 89.2% | 53.0% | 88.0% | 89.5% | 89.3% | 89.9% | 3.80 | 1.63 |
+| Generated | 100.0% | 31.8% | 99.6% | 47.2% | 99.5% | 99.6% | 98.6% | 91.7% | 4.00 | 1.68 |
+
+The median burden is 66% for generated builds and 68% for real ones. Generation takes
+the most likely choice at every step, so slots that most players fill are always
+filled, and slots that most leave empty are filled less often.
+
+**Example** (a level-120 Sorcerer with 60 intelligence and 35 attunement, style
+"sorcery"):
+* **Weapons:** Court Sorcerer's Staff and Scholar's Candlestick.
+* **Armor:** Crown of Dusk and the Sorcerer set.
+* **Rings:** Bellowing Dragoncrest, Young Dragon, Sage Ring+2 and Magic Clutch.
+* **Spells:** five sorceries in five attunement slots (Crystal Soul Spear, Homing
+  Crystal Soulmass...).
+* **Burden:** 33%.
+
+![Full-build comparison](reports/figures/full_build_comparison.png)
+
 ## Serving: API, demo, Docker
 
-The served model is the neural network. It is exported to plain NumPy arrays, so the
-API, the demo and the Docker image need neither PyTorch nor the training libraries.
+The served models are the two neural networks (main weapon, full build). They are
+exported to plain NumPy arrays, so the API, the demo and the Docker image need neither
+PyTorch nor the training libraries.
 [`serving.py`](src/ds3_build_advisor/serving.py) validates a build like the game would
 (stats between the class minimum and 99, known item names) and returns, for each
 recommended weapon, its probability, its requirements, the stat points still missing,
@@ -255,6 +351,7 @@ uv run uvicorn ds3_build_advisor.api:app --reload   # docs at http://127.0.0.1:8
 | `GET /model` | model, hyperparameters, training data and test metrics |
 | `GET /options` | classes with base stats, style tags, item names |
 | `POST /recommend` | ranked weapons for a build (422 for an impossible build) |
+| `POST /build` | a complete build within the rules; locked items are kept |
 | `GET /weapons/{id}/similar?space=usage\|stats` | nearest weapons in either space |
 
 ```bash
@@ -265,10 +362,17 @@ curl -X POST http://127.0.0.1:8000/recommend -H "Content-Type: application/json"
   "k": 5}'
 ```
 
+`POST /build` takes the same `build`, plus optional `weapons` to keep in given hands
+(`{"right1": "Claymore"}`) and a `burden_limit` (default 0.70); the build's armor, rings
+and spells are kept. It returns every slot with its item, the model's probability, the
+next best allowed alternatives and, for the main weapon, infusions; plus the weight,
+equip load, burden and attunement slots used.
+
 **Demo** ([`app/streamlit_app.py`](app/streamlit_app.py), Streamlit): pick a class,
-set the stats and style, optionally add armor, rings, spells and other weapons, and get the top
-weapons with their infusions; a second panel compares any weapon's neighbours by
-stats and by usage.
+set the stats and style, optionally add armor, rings, spells and other weapons. Three
+tabs: the top main weapons with their infusions; a complete build (with the model's
+main weapon or one you pick, and an adjustable weight limit); and the weapon explorer,
+which compares any weapon's neighbours by stats and by usage.
 
 ```bash
 uv run streamlit run app/streamlit_app.py
@@ -303,10 +407,12 @@ uv run python -m ds3_build_advisor.data.collect        # all builds (~2h40, resu
 uv run python -m ds3_build_advisor.dataset             # clean + split (~30 s)
 uv run python -m ds3_build_advisor.train               # tune, fit, evaluate, export (~20 min)
 uv run python -m ds3_build_advisor.embeddings          # weapon neighbours and maps (seconds)
+uv run python -m ds3_build_advisor.train_builds        # full-build model (~20 min)
 ```
 
 `train` writes `reports/results.{json,md}` and the serving artifacts in `artifacts/`;
-`embeddings` adds `artifacts/weapon_neighbors.json` and the maps. For a smoke test of
+`embeddings` adds `artifacts/weapon_neighbors.json` and the maps; `train_builds` writes
+`reports/full_build_results.{json,md}` and `artifacts/build_model.npz`. For a smoke test of
 the whole pipeline in about a minute, build the dataset from the 10-page sample instead
 (this overwrites `data/processed/`) and train with tiny grids:
 
@@ -317,20 +423,23 @@ uv run python -m ds3_build_advisor.train --quick   # writes models/artifacts_qui
 ```
 
 ```bash
-uv run pytest           # 77 tests
+uv run pytest           # 116 tests
 uv run ruff check .     # lint
 ```
 
 The tests run every model on synthetic builds generated from a known rule (each model
-must learn it), check the evaluation metrics on hand-computed cases, compare the NumPy
-serving code with PyTorch and the ALS fold-in with the `implicit` library, and drive the
-API and the Streamlit demo end to end. GitHub Actions runs lint and tests, then builds
+must learn it), check the evaluation metrics on hand-computed cases and the game rules
+against the planner's formulas, generate complete builds that must respect those rules
+and fill their slots like real builds (with regression tests for the generation bugs
+found along the way), compare the NumPy serving code with PyTorch and the ALS fold-in
+with the `implicit` library, and drive the API and the Streamlit demo end to end. GitHub Actions runs lint and tests, then builds
 the Docker image and queries the API inside it.
 
 Notebooks: [01 API exploration](notebooks/01_api_exploration.ipynb),
 [02 dataset](notebooks/02_dataset.ipynb),
 [03 model comparison](notebooks/03_model_comparison.ipynb),
-[04 weapon embeddings](notebooks/04_weapon_embeddings.ipynb).
+[04 weapon embeddings](notebooks/04_weapon_embeddings.ipynb),
+[05 full builds](notebooks/05_full_builds.ipynb).
 
 ## Project structure
 
@@ -344,19 +453,24 @@ src/ds3_build_advisor/
 │   ├── sample.py        small exploration sample
 │   └── storage.py       atomic page files
 ├── dataset.py           cleaning, targets, style tags, time split
-├── features.py          tokens, numeric features, game rules (requirements), encoder
+├── features.py          tokens, numeric features, weapon requirements, encoder
 ├── evaluation.py        Recall@k, NDCG@k, MRR, coverage, bootstrap intervals
 ├── models/              popularity, co-occurrence, ALS, logistic regression,
-│                        LightGBM, neural network, infusion model
-├── train.py             tuning, final fit, test evaluation, export
+│                        LightGBM, neural network, infusion model,
+│                        full-build network and its baselines (completion.py)
+├── train.py             main weapon: tuning, final fit, test evaluation, export
 ├── embeddings.py        stats space vs usage space, neighbours, t-SNE maps
+├── rules.py             equip load, burden, attunement slots, ring effects
+├── slots.py             whole builds as slot families, for the full-build model
+├── generate.py          complete a build slot by slot under the rules
+├── train_builds.py      full build: tuning, final fit, test evaluation, export
 ├── serving.py           validation + recommendations from the exported arrays
 └── api.py               FastAPI app
 app/streamlit_app.py     demo
-artifacts/               trained model served by the API and the demo (0.7 MB)
+artifacts/               trained models served by the API and the demo (1.7 MB)
 notebooks/               exploration and results, executed
 reports/                 results tables and figures
-tests/                   77 tests on synthetic data
+tests/                   116 tests on synthetic data
 ```
 
 ## Data and privacy
@@ -382,8 +496,17 @@ tests/                   77 tests on synthetic data
 * **Style tags are sparse** (23% of builds) and keyword-based. A text model on titles
   could extract more, but titles sometimes name the weapon (the exact name appears in
   1.9% of them), which would have to be masked first so as not to leak the answer.
-* **One main weapon per build**: off-hand and secondary weapons are inputs, never
-  targets; recommending a full loadout would be the natural next step.
+* **Generation is greedy**: each step takes the most likely allowed choice. Builds are
+  coherent but not diverse: a slot that most players fill is always filled, and the
+  same profile always gets the same build. Sampling or a beam search would give
+  alternatives.
+* **Not every rule is enforced**: spells are not tied to the matching catalyst (the
+  network learns that sorcerers carry staffs), and only the main weapon gets infusion
+  suggestions.
+* **Next: builds against a given boss.** Only 268 of the 252,559 builds say which boss
+  they target, too few to learn from. A boss table (damage types dealt, weaknesses)
+  combined with the armor absorptions and ring effects already in the catalog could
+  re-rank the full build. It would be game knowledge rather than a learned model.
 
 ## License
 
