@@ -459,7 +459,11 @@ are shown with their in-game pictures, *linked* from the Dark Souls Wiki on Fand
 ([`data/images.py`](src/ds3_build_advisor/data/images.py)): the repository stores only
 the links (821 of the 824 catalog items have one), and the viewer's browser loads the
 pictures from the wiki. The header sits on Dark Souls III key art (the knight in
-embers), linked the same way and faded into the page.
+embers), linked the same way and faded into the page. Motion stays quiet, like the
+game's menus: on the first view the title, rows, tiles and bars fade in one after
+another; afterwards, tabs settle in quickly and results give a short fade when they
+update. Only opacity and transform are animated, and with the system's "reduce motion"
+setting everything becomes a plain fade.
 
 ```bash
 uv run streamlit run app/streamlit_app.py
@@ -515,7 +519,7 @@ uv run python -m ds3_build_advisor.train --quick   # writes models/artifacts_qui
 ```
 
 ```bash
-uv run pytest           # 162 tests
+uv run pytest           # 164 tests
 uv run ruff check .     # lint
 ```
 
@@ -568,7 +572,7 @@ app/streamlit_app.py     demo (look: app/components.py, .streamlit/config.toml)
 artifacts/               trained models served by the API and the demo (1.7 MB)
 notebooks/               exploration and results, executed
 reports/                 results tables and figures
-tests/                   162 tests on synthetic data
+tests/                   164 tests on synthetic data
 ```
 
 ## Data and privacy
