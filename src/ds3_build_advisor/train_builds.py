@@ -1,0 +1,210 @@
+"""Tune, train and evaluate the full-build recommender; write its report and artifacts.
+
+    uv run python -m ds3_build_advisor.train_builds            # full run (~20 min)
+    uv run python -m ds3_build_advisor.train_builds --quick    # tiny grid: smoke test
+
+Same protocol as `train.py`, on the same time split:
+
+1. Tuning: each network setting is trained on *train*; early stopping on *validation*
+   (5,000 builds per scenario) picks its number of epochs, and the best setting is the
+   one with the highest mean NDCG@10 over slot families and scenarios.
+2. Final: the baselines and the chosen network are refitted on *train + validation* and
+   scored once on *test*. In every test build and for every slot family, one item is
+   hidden and must be ranked first, with the rest of the build visible ("full") or the
+   profile only ("profile"), with 95% bootstrap confidence intervals.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import time
+from datetime import UTC, datetime
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from ds3_build_advisor.config import MODELS_DIR, PROJECT_ROOT
+from ds3_build_advisor.data.catalog import load_catalog
+from ds3_build_advisor.dataset import load_dataset
+from ds3_build_advisor.models.completion import (
+    BuildCompleter,
+    SlotCooccurrence,
+    SlotPopularity,
+    evaluate_tasks,
+    make_tasks,
+)
+from ds3_build_advisor.slots import FAMILIES, SlotEncoder
+
+logger = logging.getLogger(__name__)
+
+REPORTS_DIR = PROJECT_ROOT / "reports"
+ARTIFACTS_DIR = PROJECT_ROOT / "artifacts"
+SCENARIOS = ("full", "profile")
+# Tables the full-build service needs besides those written by train.py.
+SERVING_TABLES = ("armor", "rings", "spells", "effects")
+
+
+def grid(quick: bool) -> list[dict]:
+    if quick:
+        return [{"dim": 32, "max_epochs": 3}]
+    return [
+        {"dim": 64, "hide_prob": 0.5},
+        {"dim": 64, "hide_prob": None},
+        {"dim": 128, "hide_prob": 0.5},
+        {"dim": 128, "hide_prob": None},
+    ]
+
+
+def summary(results: dict) -> dict:
+    """Per family: the main metrics without the confidence intervals."""
+    return {
+        family: {k: round(v, 4) for k, v in metrics.items() if k != "ci" and k != "n"}
+        for family, metrics in results.items()
+    }
+
+
+def run(quick: bool = False) -> dict:
+    started = time.monotonic()
+    catalog = load_catalog()
+    data = load_dataset()
+    train_df = data[data["split"] == "train"]
+    val_df = data[data["split"] == "val"]
+    test_df = data[data["split"] == "test"]
+    trainval_df = data[data["split"] != "test"]
+
+    # ---------------------------------------------------------------- tuning ---
+    encoder = SlotEncoder(catalog).fit(train_df)
+    train, val = encoder.transform(train_df), encoder.transform(val_df)
+    valid = [make_tasks(val, encoder, s, seed=i + 1, max_builds=5000)
+             for i, s in enumerate(SCENARIOS)]  # fmt: skip
+    tuning = []
+    for params in grid(quick):
+        t0 = time.monotonic()
+        model = BuildCompleter(valid=valid, **params).fit(train, encoder)
+        scores = {
+            s: evaluate_tasks(model, tasks)["mean"]
+            for s, tasks in zip(SCENARIOS, valid, strict=True)
+        }
+        entry = {"params": params, "epochs": model.best_epoch,
+                 "val": {s: round(m["ndcg@10"], 4) for s, m in scores.items()},
+                 "seconds": round(time.monotonic() - t0, 1)}  # fmt: skip
+        entry["val"]["mean"] = round(float(np.mean(list(entry["val"].values()))), 4)
+        tuning.append(entry)
+        logger.info("[tune] %s epochs %s val ndcg@10 %s (%.0fs)", params, model.best_epoch,
+                    entry["val"], entry["seconds"])  # fmt: skip
+    best = max(tuning, key=lambda e: e["val"]["mean"])
+    final_params = {k: v for k, v in best["params"].items() if k != "max_epochs"}
+
+    # ---------------------------------------------------------------- final ---
+    final_encoder = SlotEncoder(catalog).fit(trainval_df)
+    trainval, test = final_encoder.transform(trainval_df), final_encoder.transform(test_df)
+    test_tasks = {
+        s: make_tasks(test, final_encoder, s, seed=11 + i) for i, s in enumerate(SCENARIOS)
+    }
+    models = {
+        "popularity": SlotPopularity().fit(trainval, final_encoder),
+        "cooccurrence": SlotCooccurrence().fit(trainval, final_encoder),
+        "neural": BuildCompleter(epochs=best["epochs"], **final_params).fit(
+            trainval, final_encoder
+        ),
+    }
+    results = {}
+    for key, model in models.items():
+        results[key] = {"name": model.name}
+        for scenario, tasks in test_tasks.items():
+            results[key][scenario] = evaluate_tasks(model, tasks, with_ci=True)
+        logger.info("[test] %-12s full mean ndcg@10 %.4f | profile %.4f", key,
+                    results[key]["full"]["mean"]["ndcg@10"],
+                    results[key]["profile"]["mean"]["ndcg@10"])  # fmt: skip
+
+    report = {
+        "created_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "quick": quick,
+        "data": {
+            "n_train": len(train_df),
+            "n_val": len(val_df),
+            "n_test": len(test_df),
+            "n_outputs": final_encoder.vocab.n_outputs,
+            "n_profile_tokens": final_encoder.n_profile,
+        },  # fmt: skip
+        "tuning": tuning,
+        "chosen": {"params": final_params, "epochs": best["epochs"]},
+        "results": results,
+        "runtime_minutes": round((time.monotonic() - started) / 60, 1),
+    }
+    REPORTS_DIR.mkdir(exist_ok=True)
+    suffix = "_quick" if quick else ""
+    (REPORTS_DIR / f"full_build_results{suffix}.json").write_text(json.dumps(report, indent=2))
+    (REPORTS_DIR / f"full_build_results{suffix}.md").write_text(results_markdown(report))
+
+    out = ARTIFACTS_DIR if not quick else MODELS_DIR / "artifacts_quick"
+    info = {
+        "model": models["neural"].name,
+        "params": final_params,
+        "epochs": best["epochs"],
+        "trained_at": report["created_at"],
+        "test_metrics": {s: summary(results["neural"][s]) for s in SCENARIOS},
+    }
+    save_build_artifacts(out, models["neural"], final_encoder, catalog, info)
+    return report
+
+
+# ------------------------------------------------------------------ reporting ---
+
+
+def results_markdown(report: dict) -> str:
+    results = report["results"]
+    names = [results[k]["name"] for k in results]
+    lines = []
+    for scenario in SCENARIOS:
+        title = "everything else visible" if scenario == "full" else "profile only"
+        lines += [f"NDCG@10 per slot ({title}):", "",
+                  "| Slot | Builds | " + " | ".join(names) + " |",
+                  "|---|---:|" + "---:|" * len(names)]  # fmt: skip
+        for family in [f.name for f in FAMILIES] + ["mean"]:
+            first = results["popularity"][scenario][family]
+            n = f"{first['n']:,}" if "n" in first else ""
+            cells = [f"{results[k][scenario][family]['ndcg@10']:.3f}" for k in results]
+            lines.append(f"| {family} | {n} | " + " | ".join(cells) + " |")
+        lines.append("")
+    chosen = report["chosen"]
+    lines.append(f"Network: {chosen['params']}, {chosen['epochs']} epochs.")
+    return "\n".join(lines) + "\n"
+
+
+def save_build_artifacts(out: Path, model: BuildCompleter, encoder: SlotEncoder,
+                         catalog: dict[str, pd.DataFrame], info: dict) -> None:  # fmt: skip
+    """The full-build network and its vocabulary, next to the main-weapon artifacts."""
+    out.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(out / "build_model.npz", **model.weights)
+    vocab = encoder.vocab
+    profile = sorted(encoder.profile_vocabulary, key=encoder.profile_vocabulary.get)
+    metadata = {
+        **info,
+        "profile_vocabulary": profile,
+        "families": {
+            f.name: {"offset": vocab.offset[f.name], "candidates": vocab.candidates[f.name]}
+            for f in FAMILIES
+        },  # fmt: skip
+    }
+    (out / "build_metadata.json").write_text(json.dumps(metadata, indent=1), encoding="utf-8")
+    catalog_out = out / "catalog"
+    catalog_out.mkdir(exist_ok=True)
+    for name in SERVING_TABLES:
+        catalog[name].to_parquet(catalog_out / f"{name}.parquet", index=False)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--quick", action="store_true", help="tiny grid for a smoke test")
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
+    report = run(quick=args.quick)
+    logger.info("done in %.1f min", report["runtime_minutes"])
+
+
+if __name__ == "__main__":
+    main()
