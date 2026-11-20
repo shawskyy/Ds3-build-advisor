@@ -76,12 +76,18 @@ def _bundle(weapon_rows, ring_rows):
 
 def test_build_catalog_tables():
     weapon = list(make_weapon().values())  # no effects column: it is optional
-    rings = [[13, "Havel's Ring", 0, 1.5, []], [14, "Havel's Ring", 1, 1.5, []]]
+    havel = {"alters": "equip", "alter_value": 1.15, "alter_method": "multiply",
+             "description": "Increases max equip load by 15%"}  # fmt: skip
+    rings = [[13, "Havel's Ring", 0, 1.5, [havel]], [14, "Havel's Ring", 1, 1.5, []]]
     tables = build_catalog(_bundle([weapon], rings))
 
     assert set(tables) == {
-        "weapons", "weapon_infusions", "armor", "rings", "spells", "starting_classes"
+        "weapons", "weapon_infusions", "armor", "rings", "spells", "effects", "starting_classes"
     }  # fmt: skip
+    effect = tables["effects"].iloc[0]
+    assert (effect["kind"], effect["item_id"], effect["alters"]) == ("ring", 13, "equip")
+    assert (effect["method"], effect["value"]) == ("multiply", 1.15)
+    assert len(tables["effects"]) == 1
     knight = tables["starting_classes"].iloc[0]
     assert knight["starting_class"] == "Knight"
     assert (knight["level"], knight["vitality"], knight["luck"]) == (9, 15, 7)

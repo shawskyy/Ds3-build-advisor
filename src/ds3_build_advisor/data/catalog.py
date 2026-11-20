@@ -82,8 +82,29 @@ def _effects_text(effects: list[dict[str, Any]]) -> str:
     return "; ".join(effect["description"] for effect in effects)
 
 
+def _effect_rows(kind: str, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """One row per item effect, kept in the planner's structured form.
+
+    ``alters`` names what changes ("equip" load, attunement "slots", "fire" absorption,
+    "intelligence"...), ``method`` is "multiply" or "add", ``value`` the amount. Effects
+    with nothing to compute (e.g. "Removes fall damage") have an empty ``alters``.
+    """
+    return [
+        {
+            "kind": kind,
+            "item_id": item["id"],
+            "alters": effect["alters"],
+            "method": effect["alter_method"],
+            "value": float(effect["alter_value"]),
+            "description": effect["description"],
+        }
+        for item in items
+        for effect in item["effects"]
+    ]
+
+
 def build_catalog(bundle_js: str) -> dict[str, pd.DataFrame]:
-    """Parse the bundle into five tables keyed by name."""
+    """Parse the bundle into the catalog tables (weapons, armor, rings, spells...)."""
 
     def table(name: str) -> list[dict[str, Any]]:
         # The site omits the trailing "effects" column when an item has none.
@@ -113,15 +134,25 @@ def build_catalog(bundle_js: str) -> dict[str, pd.DataFrame]:
     )
     weapon_infusions = pd.DataFrame([row for w in raw_weapons for row in decode_infusion_stats(w)])
 
-    armor = pd.DataFrame(table("Ds3Armor")).rename(columns={"id": "armor_id"})
+    raw_armor = table("Ds3Armor")
+    armor = pd.DataFrame(raw_armor).rename(columns={"id": "armor_id"})
     armor["effects"] = armor["effects"].map(_effects_text)
 
-    rings = pd.DataFrame(table("Ds3Ring")).rename(columns={"id": "ring_id"})
+    raw_rings = table("Ds3Ring")
+    rings = pd.DataFrame(raw_rings).rename(columns={"id": "ring_id"})
     rings["effects"] = rings["effects"].map(_effects_text)
     # "Havel's Ring" exists as rank 0 and rank 1 (Havel's Ring+1): give each a unique name.
     rings["display_name"] = rings["name"] + rings["rank"].map(lambda r: f"+{r}" if r else "")
 
     spells = pd.DataFrame(table("Ds3Spell")).rename(columns={"id": "spell_id"})
+
+    effect_columns = ["kind", "item_id", "alters", "method", "value", "description"]
+    effects = pd.DataFrame(
+        _effect_rows("weapon", raw_weapons)
+        + _effect_rows("armor", raw_armor)
+        + _effect_rows("ring", raw_rings),
+        columns=effect_columns,
+    )
 
     return {
         "weapons": weapons,
@@ -129,6 +160,7 @@ def build_catalog(bundle_js: str) -> dict[str, pd.DataFrame]:
         "armor": armor,
         "rings": rings,
         "spells": spells,
+        "effects": effects,
         "starting_classes": parse_starting_classes(bundle_js),
     }
 
