@@ -135,7 +135,7 @@ with weapon_tab:
     rows = [
         {"name": r.name, "type": r.weapon_type, "score": r.score,
          "top": recommendations[0].score, "missing": r.missing,
-         "infusions": [(i.infusion, i.probability) for i in r.infusions]}
+         "infusions": [(i.infusion, i.probability) for i in r.infusions], "image": r.image}
         for r in recommendations
     ]  # fmt: skip
     st.html(ui.weapon_table(rows))
@@ -197,7 +197,7 @@ with build_tab:
                     detail += f" · infuse {best.infusion} ({best.probability:.0%})"
                 return ui.slot_tile(
                     item.slot, SLOT_LABELS[item.slot], item.name, detail, item.probability,
-                    item.locked, item.alternatives[:2],
+                    item.locked, item.alternatives[:2], item.image,
                 )  # fmt: skip
 
             columns = []
@@ -265,6 +265,8 @@ with about_tab:
     facts += [
         ("Bosses", "Game knowledge, not learned: what each boss deals and what hurts it, "
          "from the Dark Souls Wiki on Fandom (CC BY-SA 3.0)."),
+        ("Pictures", "Item pictures are the game's own art (FromSoftware), shown from the "
+         "Dark Souls Wiki on Fandom. They are linked, not stored in this project."),
         ("Data", "Public builds from the MugenMonkey planner. Author names and user ids "
          "are deleted before anything is stored."),
     ]  # fmt: skip

@@ -1,15 +1,15 @@
 """Look of the demo: design tokens, CSS and small HTML components.
 
-Everything here is original: the palette and type are chosen to feel like the game's
-menus (bone text on soot, thin rules, gold corner marks), the icons are simple line
-drawings. No game art is used. Components are pure functions that return HTML strings,
-so they are easy to test; every text from the data is escaped.
+The palette and type are chosen to feel like the game's menus (bone text on soot, thin
+rules, gold corner marks). Item pictures are the game's own icons, linked from the Dark
+Souls Wiki on Fandom (see `data/images.py`): the viewer's browser loads them from the
+wiki, none is stored here. Components are pure functions that return HTML strings, so
+they are easy to test; every text from the data is escaped.
 """
 
 from __future__ import annotations
 
 from html import escape
-from urllib.parse import quote
 
 # ------------------------------------------------------------------ tokens ---
 
@@ -80,9 +80,7 @@ CSS = """
   var(--line-strong) 88%, transparent); }
 .dsa-divider span { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px;
   border: 1px solid var(--gold); transform: translate(-50%, -50%) rotate(45deg); }
-.dsa-ico { display: inline-block; vertical-align: middle; background-color: currentColor;
-  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat; -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%; }
+
 .dsa-num { font-variant-numeric: tabular-nums lining-nums; }
 
 /* Panels with gold corner marks */
@@ -114,7 +112,9 @@ CSS = """
 .dsa-table td { padding: 11px 10px; border-bottom: 1px solid var(--line);
   vertical-align: middle; }
 .dsa-table tr:hover td { background: rgba(196,166,108,0.04); }
-.dsa-rank { font-family: var(--caps); color: var(--faint); font-size: 15px; width: 34px; }
+.dsa-rank { font-family: var(--caps); color: var(--faint); font-size: 15px; width: 30px; }
+.dsa-thumb { width: 52px; padding-right: 0 !important; }
+.dsa-weapon { display: flex; align-items: center; gap: 12px; }
 .dsa-name { font-size: 19px; color: var(--text); line-height: 1.2; }
 .dsa-type { font-size: 14px; color: var(--muted); }
 .dsa-match { display: flex; align-items: center; gap: 10px; min-width: 150px; }
@@ -126,13 +126,16 @@ CSS = """
 .dsa-equipment { display: grid; gap: 22px;
   grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
 .dsa-column { display: flex; flex-direction: column; gap: 8px; }
-.dsa-slot { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: start;
+.dsa-slot { display: grid; grid-template-columns: 48px 1fr; gap: 12px; align-items: start;
   padding: 10px 12px; border: 1px solid var(--line); background: var(--panel); }
 .dsa-slot.locked { border-color: rgba(196,166,108,0.55); }
-.dsa-icon { width: 44px; height: 44px; border: 1px solid var(--line-strong);
-  display: grid; place-items: center; color: var(--muted);
-  background: radial-gradient(circle at 50% 40%, #1e1a14, #0f0d0a); }
-.dsa-slot.empty .dsa-icon { color: var(--faint); border-color: var(--line); }
+.dsa-icon { width: 48px; height: 48px; border: 1px solid var(--line-strong);
+  display: grid; place-items: center; overflow: hidden;
+  background: radial-gradient(circle at 50% 42%, #221d15, #0d0b09 75%); }
+.dsa-icon img { width: 44px; height: 44px; object-fit: contain; }
+.dsa-icon.sm { width: 40px; height: 40px; }
+.dsa-icon.sm img { width: 36px; height: 36px; }
+.dsa-slot.empty .dsa-icon { border-color: var(--line); background: #0e0c0a; }
 .dsa-slot .dsa-label { font-size: 10.5px; color: var(--muted); display: flex; gap: 6px;
   align-items: center; }
 .dsa-slot .dsa-label .kept { color: var(--gold); }
@@ -175,7 +178,7 @@ CSS = """
 
 /* Lists of neighbours */
 .dsa-list { list-style: none; padding: 0; margin: 0; font-family: var(--serif); }
-.dsa-list li { display: grid; grid-template-columns: 1fr 110px; gap: 12px;
+.dsa-list li { display: grid; grid-template-columns: 40px 1fr 110px; gap: 12px;
   align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .dsa-list .dsa-name { font-size: 17px; }
 .dsa-list .dsa-type { font-size: 13.5px; }
@@ -191,50 +194,13 @@ CSS = """
 </style>
 """
 
-# Simple original line icons (24x24, drawn with the current text color).
-_ICON_PATHS = {
-    "right": '<path d="M12 2.5l1.7 2.3V15h-3.4V4.8z"/><path d="M7.5 15h9"/>'
-             '<path d="M12 15v4.2"/><circle cx="12" cy="20.5" r="1.2"/>',
-    "left": '<path d="M12 3l7 2.6v5.3c0 4.4-2.9 7.6-7 10.1-4.1-2.5-7-5.7-7-10.1V5.6z"/>'
-            '<path d="M12 6.5v11"/><path d="M8.5 10h7"/>',
-    "head": '<path d="M5.5 14a6.5 6.5 0 0 1 13 0v5h-13z"/><path d="M8 13.5h8"/>'
-            '<path d="M12 13.5V19"/><path d="M12 4v3.5"/>',
-    "body": '<path d="M7.5 4.5l2.3 1.7h4.4l2.3-1.7 3 2.8-2 3V20h-11V10.3l-2-3z"/>'
-            '<path d="M12 6.5V20"/><path d="M8.5 13h7"/>',
-    "arms": '<path d="M8.5 21v-6.5L6.4 11V6.5h1.8v3.8h.9V4.5h1.8v5.8h.9V4h1.8v6.3h.9V5h1.8'
-            'v6.6l-1.9 2.9V21z"/>',
-    "legs": '<path d="M9 3h5.2v9.5l4.3 4.2V20H8.4v-3.4l.9-3.6z"/><path d="M9.2 9h5"/>',
-    "ring": '<circle cx="12" cy="14.5" r="5.8"/><path d="M9.8 7l2.2-3.5L14.2 7z"/>',
-    "spell": '<path d="M12 3c.6 3.8 5 5.4 5 10.2a5 5 0 0 1-10 0c0-2.9 1.6-4.2 2-6.6 1.4 1 1.9 2.2'
-             ' 2 3.4 1.2-1.3 1.3-4.1 1-7z"/>',
-    "lock": '<rect x="6.5" y="11" width="11" height="8.5"/><path d="M9 11V8.2a3 3 0 0 1 6 0V11"/>',
-}  # fmt: skip
-SLOT_ICONS = {"right1": "right", "right2": "right", "left1": "left", "left2": "left",
-              "head": "head", "body": "body", "arms": "arms", "legs": "legs",
-              "ring": "ring", "spell": "spell"}  # fmt: skip
 
-
-def _icon_css() -> str:
-    """Streamlit's HTML sanitizer removes inline <svg>, so each icon is a CSS mask (a
-    data URI) painted with the current text color."""
-    rules = []
-    for name, paths in _ICON_PATHS.items():
-        svg = (
-            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
-            f"stroke='black' stroke-width='1.3' stroke-linejoin='round'>{paths}</svg>"
-        )
-        uri = "data:image/svg+xml," + quote(svg)
-        rules.append(f'.dsa-ico-{name} {{ -webkit-mask-image: url("{uri}"); '
-                     f'mask-image: url("{uri}"); }}')  # fmt: skip
-    return "\n".join(rules)
-
-
-CSS = CSS.replace("</style>", _icon_css() + "\n</style>")
-
-
-def icon(name: str, size: int = 24) -> str:
-    return (f'<span class="dsa-ico dsa-ico-{name}" role="img" aria-hidden="true" '
-            f'style="width:{size}px;height:{size}px"></span>')  # fmt: skip
+def picture(url: str | None, size: int = 40) -> str:
+    """An item's picture (a link to the wiki's image server), or nothing."""
+    if not url:
+        return ""
+    return (f'<img src="{escape(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" '
+            f'width="{size}" height="{size}">')  # fmt: skip
 
 
 def divider() -> str:
@@ -296,21 +262,23 @@ def weapon_table(rows: list[dict]) -> str:
         body.append(
             f'<tr data-weapon="{escape(row["name"])}">'
             f'<td class="dsa-rank">{rank}</td>'
+            f'<td class="dsa-thumb"><span class="dsa-icon sm">{picture(row.get("image"), 36)}'
+            "</span></td>"
             f'<td><div class="dsa-name">{escape(row["name"])}</div>'
             f'<div class="dsa-type">{escape(row["type"])} · {requirement}</div></td>'
             f'<td><div class="dsa-match">{bar(share)}<b class="dsa-num">{row["score"]:.1%}</b>'
             f"</div></td>"
             f'<td class="hide-sm"><span class="dsa-chips">{infusions}</span></td></tr>'
         )  # fmt: skip
-    head = ('<tr><th></th><th>Weapon</th><th>Match</th>'
+    head = ('<tr><th></th><th></th><th>Weapon</th><th>Match</th>'
             '<th class="hide-sm">Infusions players pick</th></tr>')  # fmt: skip
     return f'<table class="dsa-table"><thead>{head}</thead><tbody>{"".join(body)}</tbody></table>'
 
 
 def slot_tile(slot: str, label: str, name: str | None, detail: str, probability: float,
-              locked: bool, alternatives: list[str]) -> str:  # fmt: skip
+              locked: bool, alternatives: list[str], image: str | None = None) -> str:  # fmt: skip
     classes = "dsa-slot" + (" empty" if not name else "") + (" locked" if locked else "")
-    kept = f'<span class="kept">{icon("lock", 12)} kept</span>' if locked else ""
+    kept = '<span class="kept">· kept</span>' if locked else ""
     shown = escape(name) if name else "Empty"
     meta = f'<div class="dsa-meta">{escape(detail)}</div>' if detail else ""
     if locked:
@@ -325,7 +293,7 @@ def slot_tile(slot: str, label: str, name: str | None, detail: str, probability:
     return (
         f'<div class="{classes}" data-slot="{slot}" data-item="{escape(name or "")}" '
         f'data-locked="{str(locked).lower()}">'
-        f'<div class="dsa-icon">{icon(SLOT_ICONS[slot])}</div>'
+        f'<div class="dsa-icon">{picture(image, 44)}</div>'
         f'<div><div class="dsa-label">{escape(label)} {kept}</div>'
         f'<div class="dsa-name">{shown}</div>{meta}{confidence}{alts}</div></div>'
     )
@@ -381,7 +349,9 @@ def boss_panel(boss) -> str:
 
 def neighbour_list(items: list[dict]) -> str:
     rows = "".join(
-        f'<li data-weapon="{escape(i["name"])}"><div><div class="dsa-name">{escape(i["name"])}'
+        f'<li data-weapon="{escape(i["name"])}">'
+        f'<span class="dsa-icon sm">{picture(i.get("image"), 36)}</span>'
+        f'<div><div class="dsa-name">{escape(i["name"])}'
         f'</div><div class="dsa-type">{escape(i["weapon_type"])}</div></div>'
         f'<div class="dsa-match">{bar(i["similarity"], gold=True)}'
         f'<b class="dsa-num">{i["similarity"]:.2f}</b></div></li>'

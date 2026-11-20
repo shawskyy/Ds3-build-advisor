@@ -100,3 +100,13 @@ def test_components_escape_names_and_clip_bars():
     empty = ui.slot_tile("left2", "Left hand 2", None, "", 0.62, False, [])
     assert "Empty" in empty and "left empty by the model (62%)" in empty
     assert "overloaded" in ui.burden_stat(1.2, 60, 50)
+
+
+def test_pictures_are_links_and_escaped():
+    assert ui.picture(None) == ""
+    tag = ui.picture('https://img.example/a.png?x="1"', 36)
+    assert (
+        tag.startswith('<img src="https://img.example/a.png?x=&quot;1&quot;"') and 'alt=""' in tag
+    )
+    tile = ui.slot_tile("head", "Head", "Knight Helm", "", 0.8, False, [], "https://img/h.png")
+    assert '<img src="https://img/h.png"' in tile
