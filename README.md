@@ -23,7 +23,10 @@ example):
   10 nearest neighbours overlap by 38% between the two spaces;
 * a second network completes the whole build (weapons, armor, rings, spells) within the
   game's rules. It beats co-occurrence on every slot (mean NDCG@10 0.578 vs 0.510), and
-  the builds it generates fill their slots like real ones.
+  the builds it generates fill their slots like real ones;
+* the build can be prepared for any of the 25 bosses: armor and rings lean toward
+  protection from what the boss deals (fire, frost, dark...), the infusion toward its
+  weaknesses, using a boss table built from the Dark Souls Wiki.
 
 ![Model comparison](reports/figures/model_comparison.png)
 
@@ -35,11 +38,12 @@ example):
 4. [Results](#results)
 5. [Weapon embeddings: similar by stats vs similar by usage](#weapon-embeddings-similar-by-stats-vs-similar-by-usage)
 6. [Full builds: every slot, under the game's rules](#full-builds-every-slot-under-the-games-rules)
-7. [Serving: API, demo, Docker](#serving-api-demo-docker)
-8. [Reproduce everything](#reproduce-everything)
-9. [Project structure](#project-structure)
-10. [Data and privacy](#data-and-privacy)
-11. [Limitations and next steps](#limitations-and-next-steps)
+7. [Builds against a boss](#builds-against-a-boss)
+8. [Serving: API, demo, Docker](#serving-api-demo-docker)
+9. [Reproduce everything](#reproduce-everything)
+10. [Project structure](#project-structure)
+11. [Data and privacy](#data-and-privacy)
+12. [Limitations and next steps](#limitations-and-next-steps)
 
 ## The task
 
@@ -349,6 +353,56 @@ filled, and slots that most leave empty are filled less often.
 
 ![Full-build comparison](reports/figures/full_build_comparison.png)
 
+## Builds against a boss
+
+Some bosses burn, some freeze, some shrug off fire. The full build can be prepared for
+any of the 25 bosses of the base game and both DLCs
+([`boss.py`](src/ds3_build_advisor/boss.py), [notebook 06](notebooks/06_boss_builds.ipynb)).
+This part is game knowledge, not a learned model: only 118 builds name the single boss
+they are made for ("vs Midir", "Friede killer"), far too few to learn from.
+
+**Boss table** ([`resources/bosses.json`](src/ds3_build_advisor/resources/bosses.json),
+built by [`data/bosses.py`](src/ds3_build_advisor/data/bosses.py)): what hurts each
+boss (weak, resistant or immune, per damage type, from the enemy box of its wiki page)
+and the damage types it deals (read from each article, with a note on the evidence).
+Source: the [Dark Souls Wiki on Fandom](https://darksouls.fandom.com/), CC BY-SA 3.0,
+read through its API one page at a time. The Fextralife wiki was not used: its terms
+forbid automated collection.
+
+**Matchups:**
+* **Armor and rings**: protection against the damage types the boss deals (absorption
+  for physical, magic, fire, lightning and dark; resistance for bleed, poison, frost and
+  curse), standardized among a slot's candidates. Old Demon King: Flame Stoneplate
+  Ring+2 and Ring of Steel Protection+3; Sister Friede: Chillbite Ring; Midir: the Dark
+  and Flame Stoneplate rings.
+* **Infusion of the main weapon**: the share of each damage type in the weapon's base
+  damage times the boss's defense against it. For a Longsword: lightning against Yhorm
+  (immune to fire, bleed and poison), dark or deep against Old Demon King (resists
+  fire, weak to dark), chaos or fire against Aldrich (weak to fire and lightning).
+
+The generator tilts the network's probabilities toward good matchups,
+p'(item) ∝ p(item) · exp(focus · score), while whether a slot is filled stays the
+network's decision. Builds still look like what players wear, leaning toward the fight.
+
+**Do players who build for a boss gear up for it?** Not measurably. Compared with 2,000
+builds that name no boss (each paired with a random boss), their armor scores no better
+against their boss (0.18 [0.05, 0.32] vs 0.15 [0.12, 0.18], in standard deviations).
+Fitting the focus that best explains their real pieces gives 0.05 [-0.15, 0.28] for
+armor, and 0.34 for rings but 0.23 for the control builds too: the ring score also
+captures a general taste for protective rings. So the data cannot set the focus; it is
+a setting, 1 by default. At focus 1 the generated armor goes from +0.19 to +0.49
+standard deviations of protection against the boss, the rings from -0.10 to +0.55, and
+about half of the armor and rings change (set distance 0.47; 0.64 at focus 2).
+
+**Example** (a Mercenary with 40 dexterity, Sellsword Twinblades): the Fallen Knight set
+without a boss; against Old Demon King the Faraam set at focus 1 and the Black Iron set,
+known for its fire absorption, at focus 2, with the Ring of Steel Protection+3; against
+Friede at focus 2, the Millwood Knight set. The infusion model is very sure that
+Twinblades are infused Sharp (82%), so the boss rarely overturns it; dark (Old Demon
+King) and lightning (Yhorm) rise into the top three at focus 2.
+
+![Boss focus](reports/figures/boss_focus.png)
+
 ## Serving: API, demo, Docker
 
 The served models are the two neural networks (main weapon, full build). They are
@@ -369,9 +423,10 @@ uv run uvicorn ds3_build_advisor.api:app --reload   # docs at http://127.0.0.1:8
 |---|---|
 | `GET /health` | status, served model and training date |
 | `GET /model` | model, hyperparameters, training data and test metrics |
-| `GET /options` | classes with base stats, style tags, item names |
+| `GET /options` | classes with base stats, style tags, item names, bosses |
 | `POST /recommend` | ranked weapons for a build (422 for an impossible build) |
-| `POST /build` | a complete build within the rules; locked items are kept |
+| `POST /build` | a complete build within the rules; locked items are kept; optionally prepared for a boss |
+| `GET /bosses` | every boss: damage dealt, weaknesses, resistances, immunities, wiki page |
 | `GET /weapons/{id}/similar?space=usage\|stats` | nearest weapons in either space |
 
 ```bash
@@ -383,16 +438,18 @@ curl -X POST http://127.0.0.1:8000/recommend -H "Content-Type: application/json"
 ```
 
 `POST /build` takes the same `build`, plus optional `weapons` to keep in given hands
-(`{"right1": "Claymore"}`) and a `burden_limit` (default 0.70). Any armor, rings and
-spells in the build are kept; the model chooses the rest. It returns every slot with its item, the model's probability, the
+(`{"right1": "Claymore"}`), a `burden_limit` (default 0.70), and optionally a `boss` and
+a `boss_focus` (default 1). Any armor, rings and spells in the build are kept; the model
+chooses the rest. It returns every slot with its item, the model's probability, the
 next best allowed alternatives and, for the main weapon, infusions; plus the weight,
-equip load, burden and attunement slots used.
+equip load, burden and attunement slots used, and the boss's summary.
 
 **Demo** ([`app/streamlit_app.py`](app/streamlit_app.py), Streamlit): pick a class,
 set the stats and style; optionally lock armor, rings, spells and other weapons you
 already use. Three tabs: the top main weapons with their infusions; a complete build
 (weapons, armor, rings and spells, all chosen by the model unless locked, with the
-model's main weapon or one you pick, and an adjustable weight limit); and the weapon
+model's main weapon or one you pick, an adjustable weight limit, and an optional boss
+to prepare for); and the weapon
 explorer, which compares any weapon's neighbours by stats and by usage.
 
 ```bash
@@ -428,12 +485,16 @@ uv run python -m ds3_build_advisor.data.collect        # all builds (~2h40, resu
 uv run python -m ds3_build_advisor.dataset             # clean + split (~30 s)
 uv run python -m ds3_build_advisor.train               # tune, fit, evaluate, export (~20 min)
 uv run python -m ds3_build_advisor.embeddings          # weapon neighbours and maps (seconds)
-uv run python -m ds3_build_advisor.train_builds        # full-build model (~20 min)
+uv run python -m ds3_build_advisor.train_builds        # full-build model (~30 min)
+uv run python -m ds3_build_advisor.data.bosses         # boss table (25 wiki pages, ~1 min)
+uv run python -m ds3_build_advisor.boss_evaluation     # boss checks and focus curve (~5 min)
 ```
 
 `train` writes `reports/results.{json,md}` and the serving artifacts in `artifacts/`;
 `embeddings` adds `artifacts/weapon_neighbors.json` and the maps; `train_builds` writes
-`reports/full_build_results.{json,md}` and `artifacts/build_model.npz`. For a smoke test of
+`reports/full_build_results.{json,md}` and `artifacts/build_model.npz`; `data.bosses`
+writes `src/ds3_build_advisor/resources/bosses.json` and `boss_evaluation`
+`reports/boss_results.json`. For a smoke test of
 the whole pipeline in about a minute, build the dataset from the 10-page sample instead
 (this overwrites `data/processed/`) and train with tiny grids:
 
@@ -444,7 +505,7 @@ uv run python -m ds3_build_advisor.train --quick   # writes models/artifacts_qui
 ```
 
 ```bash
-uv run pytest           # 119 tests
+uv run pytest           # 152 tests
 uv run ruff check .     # lint
 ```
 
@@ -460,7 +521,8 @@ Notebooks: [01 API exploration](notebooks/01_api_exploration.ipynb),
 [02 dataset](notebooks/02_dataset.ipynb),
 [03 model comparison](notebooks/03_model_comparison.ipynb),
 [04 weapon embeddings](notebooks/04_weapon_embeddings.ipynb),
-[05 full builds](notebooks/05_full_builds.ipynb).
+[05 full builds](notebooks/05_full_builds.ipynb),
+[06 builds against a boss](notebooks/06_boss_builds.ipynb).
 
 ## Project structure
 
@@ -472,7 +534,9 @@ src/ds3_build_advisor/
 │   ├── catalog.py       item catalog: weapons × infusions, armor, rings, spells, classes
 │   ├── collect.py       resumable crawl with retries
 │   ├── sample.py        small exploration sample
-│   └── storage.py       atomic page files
+│   ├── storage.py       atomic page files
+│   └── bosses.py        boss table from the Dark Souls Wiki; builds that name a boss
+├── resources/bosses.json  the boss table (CC BY-SA 3.0)
 ├── dataset.py           cleaning, targets, style tags, time split
 ├── features.py          tokens, numeric features, weapon requirements, encoder
 ├── evaluation.py        Recall@k, NDCG@k, MRR, coverage, bootstrap intervals
@@ -484,6 +548,8 @@ src/ds3_build_advisor/
 ├── rules.py             equip load, burden, attunement slots, ring effects
 ├── slots.py             whole builds as slot families, for the full-build model
 ├── generate.py          complete a build slot by slot under the rules
+├── boss.py              armor, ring and infusion matchups against a boss
+├── boss_evaluation.py   do boss hunters gear up? what does the focus do?
 ├── train_builds.py      full build: tuning, final fit, test evaluation, export
 ├── serving.py           validation + recommendations from the exported arrays
 └── api.py               FastAPI app
@@ -491,7 +557,7 @@ app/streamlit_app.py     demo
 artifacts/               trained models served by the API and the demo (1.7 MB)
 notebooks/               exploration and results, executed
 reports/                 results tables and figures
-tests/                   119 tests on synthetic data
+tests/                   152 tests on synthetic data
 ```
 
 ## Data and privacy
@@ -502,6 +568,9 @@ tests/                   119 tests on synthetic data
   The client deletes both **before** anything is written to disk, so they never exist
   in this project's files. Build titles and descriptions are only used to extract the
   17 style tags, then dropped.
+* **Boss data**: 27 pages of the Dark Souls Wiki on Fandom, read through its API (which
+  its `robots.txt` allows) with a pause between requests. Only the resulting table is
+  committed, credited and under the wiki's CC BY-SA 3.0 license.
 * **No redistribution**: the collected builds stay local (`data/` is git-ignored).
   This repository contains the code to collect them, aggregate statistics, and the
   trained model, which holds learned weights and the item catalog (game data: names,
@@ -525,13 +594,17 @@ tests/                   119 tests on synthetic data
 * **Not every rule is enforced**: spells are not tied to the matching catalyst (the
   network learns that sorcerers carry staffs), and only the main weapon gets infusion
   suggestions.
-* **Next: builds against a given boss.** Only 268 of the 252,559 builds say which boss
-  they target, too few to learn from. A boss table (damage types dealt, weaknesses)
-  combined with the armor absorptions and ring effects already in the catalog could
-  re-rank the full build. It would be game knowledge rather than a learned model.
+* **The boss layer is knowledge, not learned**: 118 builds are too few to learn how
+  players prepare for a boss, or to set the focus. The damage a boss deals was read
+  from the wiki's articles, every damage type counts the same (a boss's main and minor
+  attacks alike), physical sub-types (strike, slash, thrust) are not used for scoring,
+  and spells are not matched against bosses (the catalog has no spell damage types).
 
 ## License
 
-Code released under the [MIT License](LICENSE). Dark Souls III is a trademark of
+Code released under the [MIT License](LICENSE). The boss table
+(`src/ds3_build_advisor/resources/bosses.json`) is derived from the
+[Dark Souls Wiki on Fandom](https://darksouls.fandom.com/) and shared under
+[CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Dark Souls III is a trademark of
 FromSoftware / Bandai Namco; this project is not affiliated with them or with
 MugenMonkey.
